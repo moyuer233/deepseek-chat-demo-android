@@ -225,17 +225,17 @@ body {
 }
 
 body {
-  --dsw-font-markdown-h1: 700 24px/34px var(--dsw-font-family);
+  --dsw-font-markdown-h1: 26px/39px var(--dsw-font-family);
 
-  --dsw-font-markdown-h2: 700 22px/32px var(--dsw-font-family);
+  --dsw-font-markdown-h2: 23px/34px var(--dsw-font-family);
 
-  --dsw-font-markdown-h3: 700 20px/30px var(--dsw-font-family);
+  --dsw-font-markdown-h3: 21px/30px var(--dsw-font-family);
 
-  --dsw-font-markdown-h4: 600 17px/26px var(--dsw-font-family);
+  --dsw-font-markdown-h4: 19px/28px var(--dsw-font-family);
 
-  --dsw-font-markdown-base: 17px/26px var(--dsw-font-family);
+  --dsw-font-markdown-base: 17px/28px var(--dsw-font-family);
 
-  --dsw-font-markdown-base-strong: 600 17px/26px var(--dsw-font-family);
+  --dsw-font-markdown-base-strong: 17px/28px var(--dsw-font-family);
 
   --dsw-font-markdown-table: 14px/24px var(--dsw-font-family);
 
