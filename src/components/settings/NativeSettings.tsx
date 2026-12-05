@@ -3,6 +3,7 @@ import { useTranslate } from '../../i18n/index.js'
 import {
   useSettings,
   setAutoCollapseThinking,
+  setVirtualScroll,
   setAutoCompact,
   setLocale,
   setModel,
@@ -70,6 +71,7 @@ export const NativeSettings = ({
   const voice = useSettings((s) => s.ttsVoice)
   const autoCompact = useSettings((s) => s.autoCompact)
   const autoCollapseThinking = useSettings((s) => s.autoCollapseThinking)
+  const virtualScroll = useSettings((s) => s.virtualScroll)
   const model = useSettings((s) => s.model)
   const activeId = useChatStore((state) => state.activeId)
   const [page, setPage] = useState<'main' | 'account' | 'data' | 'chat'>(initialPage)
@@ -424,6 +426,12 @@ export const NativeSettings = ({
             title={t('autoCollapseThinking')}
             value={autoCollapseThinking ? t('enabled') : t('disabled')}
             onClick={() => setAutoCollapseThinking(!autoCollapseThinking)}
+          />
+          <Row
+            icon={<IconDataOutline16 />}
+            title={t('virtualScroll')}
+            value={virtualScroll ? t('enabled') : t('disabled')}
+            onClick={() => setVirtualScroll(!virtualScroll)}
           />
         </div>
 

@@ -130,6 +130,8 @@ export const zh = {
   chatSettings: "对话",
   modelSetting: "模型",
   contextCompression: "上下文压缩",
+  virtualScroll: "虚拟滚动",
+  virtualScrollDesc: "只渲染屏幕附近的消息；长会话更流畅，但可能出现滚动位置跳动",
   autoCollapseThinking: "思考内容自动折叠",
   autoCollapseThinkingDesc: "开启后，思考结束后将自动折叠思考内容",
   enabled: "开",

@@ -130,6 +130,8 @@ export const en = {
   chatSettings: "Chat",
   modelSetting: "Model",
   contextCompression: "Context compression",
+  virtualScroll: "Virtual scrolling",
+  virtualScrollDesc: "Render only messages near the screen; smoother in long chats, but scroll position may jump",
   autoCollapseThinking: "Auto-collapse thinking content",
   autoCollapseThinkingDesc: "When on, thinking content collapses automatically once thinking ends",
   enabled: "On",

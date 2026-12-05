@@ -28,6 +28,8 @@ type Settings = {
   topupAssist: boolean
   /** 自动折叠思考过程：思考区默认收起，只留标题行（默认开启） */
   autoCollapseThinking: boolean
+  /** 消息列表虚拟滚动：只渲染视口附近的消息（默认关闭——稳定优先，长会话可手动开） */
+  virtualScroll: boolean
 }
 
 const KEYS = {
@@ -44,6 +46,7 @@ const KEYS = {
   compactThreshold: 'chat-demo:compact-threshold',
   topupAssist: 'chat-demo:topup-assist',
   autoCollapseThinking: 'chat-demo:auto-collapse-thinking',
+  virtualScroll: 'chat-demo:virtual-scroll',
 } as const
 
 const read = (key: string) => {
@@ -118,6 +121,7 @@ export const useSettings = create<Settings>(() => ({
   compactThresholdTokens: Number(read(KEYS.compactThreshold)) || DEFAULT_THRESHOLD_TOKENS,
   topupAssist: read(KEYS.topupAssist) !== 'false',
   autoCollapseThinking: read(KEYS.autoCollapseThinking) !== 'false',
+  virtualScroll: read(KEYS.virtualScroll) === 'true',
 }))
 
 export const setLocale = (locale: Locale) => {
@@ -163,6 +167,11 @@ export const setSearch = (search: boolean) => {
 export const setSiderCollapsed = (siderCollapsed: boolean) => {
   write(KEYS.siderCollapsed, String(siderCollapsed))
   useSettings.setState({ siderCollapsed })
+}
+
+export const setVirtualScroll = (virtualScroll: boolean) => {
+  write(KEYS.virtualScroll, String(virtualScroll))
+  useSettings.setState({ virtualScroll })
 }
 
 export const setAutoCollapseThinking = (autoCollapseThinking: boolean) => {

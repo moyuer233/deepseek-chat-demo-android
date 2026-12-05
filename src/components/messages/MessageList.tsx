@@ -8,6 +8,7 @@ import {
   type MessageVersions,
 } from '../../services/chat/branches.js'
 import { selectMessageVersion } from '../../services/chat/store.js'
+import { useSettings } from '../../services/settings.js'
 import type { Session } from '../../services/chat/types.js'
 import { IconChevronDownOutline20 } from '../base/icons.js'
 import { closeSearchPanel } from '../search/searchPanelState.js'
@@ -58,6 +59,8 @@ export const MessageList = ({
 }) => {
   const isMobile = useIsMobile()
   const t = useTranslate()
+  // 虚拟滚动是可关的：关掉后走全量渲染（不测高、不绝对定位），长会话变慢但滚动位置绝对稳定
+  const virtualScroll = useSettings((state) => state.virtualScroll)
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const stickyRef = useRef(true)
@@ -469,22 +472,28 @@ export const MessageList = ({
         <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
         <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
           <div ref={contentRef} className={styles.column}>
-            <div className={styles.virtualSpacer} style={{ height: totalHeight }}>
-              {messages.slice(sliceStart, sliceEnd).map((message, offset) => {
-                const index = sliceStart + offset
-                return (
-                  <div
-                    key={message.id}
-                    ref={getItemRef(message.id)}
-                    data-mid={message.id}
-                    className={styles.virtualItem}
-                    style={{ top: offsets[index] }}
-                  >
-                    {renderMessage(message, index)}
-                  </div>
-                )
-              })}
-            </div>
+            {virtualScroll ? (
+              <div className={styles.virtualSpacer} style={{ height: totalHeight }}>
+                {messages.slice(sliceStart, sliceEnd).map((message, offset) => {
+                  const index = sliceStart + offset
+                  return (
+                    <div
+                      key={message.id}
+                      ref={getItemRef(message.id)}
+                      data-mid={message.id}
+                      className={styles.virtualItem}
+                      style={{ top: offsets[index] }}
+                    >
+                      {renderMessage(message, index)}
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              messages.map((message, index) => (
+                <div key={message.id}>{renderMessage(message, index)}</div>
+              ))
+            )}
           </div>
         </div>
         </div>
