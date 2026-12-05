@@ -233,9 +233,10 @@ body {
 
   --dsw-font-markdown-h4: 19px/28px var(--dsw-font-family);
 
-  --dsw-font-markdown-base: 17px/28px var(--dsw-font-family);
+  /* 官方 App V2 正文 17/28、官方网页版 16/28；取 16（实测观感 17 偏大） */
+  --dsw-font-markdown-base: 16px/28px var(--dsw-font-family);
 
-  --dsw-font-markdown-base-strong: 17px/28px var(--dsw-font-family);
+  --dsw-font-markdown-base-strong: 16px/28px var(--dsw-font-family);
 
   --dsw-font-markdown-table: 14px/24px var(--dsw-font-family);
 

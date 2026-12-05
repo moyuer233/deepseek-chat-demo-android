@@ -1,3 +1,4 @@
+import clsx from 'clsx'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
@@ -8,6 +9,7 @@ import {
 } from '../../services/chat/branches.js'
 import { selectMessageVersion } from '../../services/chat/store.js'
 import type { Session } from '../../services/chat/types.js'
+import { IconChevronDownOutline20 } from '../base/icons.js'
 import { closeSearchPanel } from '../search/searchPanelState.js'
 import { AssistantMessage } from './AssistantMessage.js'
 import { ScrollToBottomContext } from './scrollContext.js'
@@ -52,6 +54,9 @@ export const MessageList = ({
   const stickyRef = useRef(true)
   const scrollTopRef = useRef(0)
   const restoreScrollRef = useRef<{ messageId: string; top: number } | null>(null)
+  // 是否停在底部。离开底部才显示「转至底部」——官方 2.10.1 的显示条件同样是「不在底部」
+  // （vr1.java:2020 附近：(正在滚动 || 滚动偏移 > 0) && 滚动比例 > 0）
+  const [atBottom, setAtBottom] = useState(true)
   const messages = getVisibleMessages(session)
   const [previousVersions, setPreviousVersions] = useState(() =>
     buildMessageVersions(session, new Map())
@@ -80,6 +85,17 @@ export const MessageList = ({
       el.scrollTop = el.scrollHeight
       scrollTopRef.current = el.scrollTop
     }
+  }, [])
+
+  // 点按钮是明确的「我要到底部」意图，与自动跟随不同，这里不看 stickyRef。
+  // 平滑滚动期间 scrollTop 单调增大，onScroll 里的跟随判断不会把 sticky 又置回 false。
+  const jumpToBottom = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) {
+      return
+    }
+    stickyRef.current = true
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }, [])
 
   // 内容、键盘和输入框高度变化时，继续遵循当前跟随状态。
@@ -115,6 +131,11 @@ export const MessageList = ({
 
   useEffect(closeSearchPanel, [session.id, lastMessageId])
 
+  // 切会话后一律回到「跟随底部」，避免上一个会话的离开底部状态把按钮残留在新会话里
+  useLayoutEffect(() => {
+    setAtBottom(true)
+  }, [session.id])
+
   const selectVersion = useCallback(
     (messageId: string, anchorTop: number) => {
       if (streaming) {
@@ -148,6 +169,7 @@ export const MessageList = ({
         stickyRef.current = false
       }
       scrollTopRef.current = el.scrollTop
+      setAtBottom(nearBottom)
     }
     el.addEventListener('scroll', onScroll, { passive: true })
     return () => el.removeEventListener('scroll', onScroll)
@@ -162,7 +184,13 @@ export const MessageList = ({
   const shown = startIndex > 0 ? messages.slice(startIndex) : messages
   return (
     <ScrollToBottomContext.Provider value={scrollToBottom}>
-      <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
+      {/* stage 不滚动，负责把「转至底部」按钮浮在滚动区右下角；
+          footer（输入框）移到滚动容器外面，桌面/移动两端都由 flex 排在底部 */}
+      <div className={styles.stage}>
+        {/* 滚动区单独包一层，作为「转至底部」按钮的定位父级：
+            否则按钮会相对整个 stage（含输入框）定位，压到发送按钮上 */}
+        <div className={styles.scrollArea}>
+        <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
         <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
           <div ref={contentRef} className={styles.column}>
             {hiddenCount > 0 ? (
@@ -220,6 +248,17 @@ export const MessageList = ({
               )
             })}
           </div>
+        </div>
+        </div>
+        <button
+          type="button"
+          className={clsx(styles.jumpBottom, !atBottom && styles.jumpBottomVisible)}
+          aria-label={t('goToBottom')}
+          title={t('goToBottom')}
+          onClick={jumpToBottom}
+        >
+          <IconChevronDownOutline20 />
+        </button>
         </div>
         {footer}
       </div>

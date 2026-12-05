@@ -1,3 +1,24 @@
+/* 不滚动的外层：把「转至底部」按钮浮在列表右下角，输入框排在它下面。
+   原来输入框在滚动容器内靠 position:sticky 吸底，移到这一层后由 flex 自然排到底部，
+   桌面端和移动端都不再依赖 sticky。 */
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 滚动区外层：只罩住消息列表、不含输入框，作为「转至底部」按钮的定位父级。
+   按钮若相对 .stage 定位，bottom 会一路算到输入框底部，正好压住发送按钮。 */
+.scrollArea {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .container {
   flex: 1;
   min-height: 0;
@@ -34,6 +55,53 @@
   max-width: calc(100% - 40px);
   margin: 0 auto;
   padding-bottom: 24px;
+}
+
+/* 「转至底部」：照官方 2.10.1 的 ic_chevron_down_outline_20 —— 20dp 图标、34dp 圆钮，
+   离开底部才出现（vr1.java:2020 的显示条件是「滚动偏移 > 0」）。 */
+.jumpBottom {
+  /* 官方是 ChatFloatingToolViewV2 里的悬浮按钮（34dp 圆钮 / 20dp 图标），
+     锚在滚动区右下角 —— 与输入框同属 stage 网格，按钮在第 1 行、输入框在第 2 行，
+     因此永远浮在输入框上方且跟着它上下移动 */
+  grid-row: 1;
+  grid-column: 1;
+  align-self: end;
+  justify-self: end;
+  margin: 0 16px 12px 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: var(--dsh-hairline-width) solid var(--dsw-alias-border-l2);
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsw-shadow-lv3);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(4px) scale(0.9);
+  pointer-events: none;
+  transition:
+    opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+    transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+.jumpBottomVisible {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.jumpBottom:hover {
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.jumpBottom:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
 }
 
 /* 长会话只渲染最近一页，更早的消息从这里展开 */

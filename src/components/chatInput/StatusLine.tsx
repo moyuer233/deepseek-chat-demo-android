@@ -7,7 +7,6 @@ import styles from './StatusLine.module.css'
 /** 输入框下方的 DSH 风格状态行：模型 / 上下文占用 / tokens / 缓存命中 / 生成性能。 */
 export const StatusLine = ({ sessionId }: { sessionId: string | null }) => {
   const t = useTranslate()
-  const streaming = useChatStore((state) => (sessionId ? Boolean(state.streaming[sessionId]) : false))
   const cachedSession = useChatStore((state) => (sessionId ? state.sessionCache[sessionId] : undefined))
   const session = cachedSession ?? (sessionId ? (getSession(sessionId) ?? null) : null)
   const usage = session ? sessionUsage(session) : emptyUsage()
@@ -39,12 +38,6 @@ export const StatusLine = ({ sessionId }: { sessionId: string | null }) => {
         <span>
           <DshIcon name="data-outline" size={12} />
           {formatTokens(usage.input + usage.cacheWrite + usage.cacheRead + usage.output)} tokens
-        </span>
-      ) : null}
-      {streaming ? (
-        <span className={styles.streaming}>
-          <DshIcon name="loading-outline" size={12} />
-          {t('statusGenerating')}
         </span>
       ) : null}
     </div>

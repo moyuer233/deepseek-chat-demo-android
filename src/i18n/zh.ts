@@ -7,7 +7,6 @@ export const zh = {
   voiceReleaseCancel: "松开取消",
   voiceSlideUpCancel: "上滑取消",
   statusContext: "上下文",
-  statusGenerating: "生成中…",
   voiceHoldToSpeak: "按住说话",
   attachCamera: "拍照",
   attachGallery: "相册",
@@ -175,6 +174,8 @@ export const zh = {
   importIslandPrepare: "正在解析归档",
   importIslandApply: "正在写入会话",
   loadEarlierMessages: "显示更早的 {count} 条消息",
+  // 与官方 2.10.1 的 strings.xml:217 go_to_bottom 一致
+  goToBottom: "转至底部",
   historyImportedOne: "已导入 1 个对话",
   historyImported: "已导入 {count} 个对话",
   historyImportFailed: "文件导入失败，可能是文件格式错误或使用了旧版的对话导出 ZIP 文件，请重新导出历史对话文件后再次导入。",
