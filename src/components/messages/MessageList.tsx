@@ -42,6 +42,8 @@ const ESTIMATED_ITEM_HEIGHT = 120
 const OVERSCAN_PX = 600
 /** 首次渲染还不知道视口高度时，先挂最后这么多条（紧接着会滚到底并量出真值） */
 const INITIAL_WINDOW = 12
+/** 关掉虚拟滚动时只渲染最近这么多条，更早的用顶部按钮展开（1.2.1 的老方案） */
+const PAGE_SIZE = 25
 
 
 export const MessageList = ({
@@ -103,6 +105,16 @@ export const MessageList = ({
   const refCache = useRef(new Map<string, (el: HTMLDivElement | null) => void>())
   const [measureVersion, setMeasureVersion] = useState(0)
   const [viewport, setViewport] = useState({ top: 0, height: 0 })
+  // 关掉虚拟滚动时的可见窗口。用「会话 id 参与的状态」而不是 effect 重置：
+  // effect 在 render 之后执行，切会话第一帧会拿上一个会话展开后的旧窗口去渲染，
+  // 正好是本要避免的全量解析，随后又缩回一页（双倍解析 + 闪烁）。
+  const [windowState, setWindowState] = useState({ sessionId: session.id, count: PAGE_SIZE })
+  const windowCount = windowState.sessionId === session.id ? windowState.count : PAGE_SIZE
+  const setWindowCount = (next: number | ((count: number) => number)) =>
+    setWindowState((state) => {
+      const base = state.sessionId === session.id ? state.count : PAGE_SIZE
+      return { sessionId: session.id, count: typeof next === 'function' ? next(base) : next }
+    })
 
   useEffect(
     () => () => {
@@ -429,6 +441,11 @@ export const MessageList = ({
 
   const lastIndex = messages.length - 1
   const uploadRetryId = getUploadRetryId(messages, streaming)
+  // 关掉虚拟滚动时的可见窗口：从末尾往前取 windowCount 条，开头补一个「显示更早」按钮
+  const visibleCount = Math.min(messages.length, windowCount)
+  const startIndex = messages.length - visibleCount
+  const hiddenCount = startIndex
+  const shown = startIndex > 0 ? messages.slice(startIndex) : messages
   const renderMessage = (message: Message, index: number) =>
     message.role === 'user' ? (
       <UserMessage
@@ -490,9 +507,37 @@ export const MessageList = ({
                 })}
               </div>
             ) : (
-              messages.map((message, index) => (
-                <div key={message.id}>{renderMessage(message, index)}</div>
-              ))
+              <>
+                {hiddenCount > 0 ? (
+                  <button
+                    type="button"
+                    className={styles.loadEarlier}
+                    onClick={() => {
+                      // 记录当前高度，展开后把视口保持在原来的那条消息上
+                      const el = scrollRef.current
+                      const before = el?.scrollHeight ?? 0
+                      const beforeTop = el?.scrollTop ?? 0
+                      setWindowCount((count) => count + PAGE_SIZE)
+                      const restore = () => {
+                        if (!el) {
+                          return
+                        }
+                        el.scrollTop = beforeTop + (el.scrollHeight - before)
+                      }
+                      // 同步渲染的高度能立刻算准；图片/图表是异步增高的，再等一帧补一次
+                      requestAnimationFrame(() => {
+                        restore()
+                        requestAnimationFrame(restore)
+                      })
+                    }}
+                  >
+                    {t('loadEarlierMessages', { count: Math.min(hiddenCount, PAGE_SIZE) })}
+                  </button>
+                ) : null}
+                {shown.map((message, offset) => (
+                  <div key={message.id}>{renderMessage(message, startIndex + offset)}</div>
+                ))}
+              </>
             )}
           </div>
         </div>
