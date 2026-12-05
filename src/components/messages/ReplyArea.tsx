@@ -1,6 +1,6 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   IconBrowseOutline16,
   IconBrowseWarningOutline16,
@@ -67,9 +67,18 @@ export const ReplyArea = memo(function ReplyArea({
   hasResponse: boolean
 }) {
   useTranslate()
-  // 「自动折叠思考过程」开启时默认收起，只留标题行；用户点标题仍可临时展开。
+  // 官方行为：思考过程中展开（能看见思考内容），正文开始输出后才自动折叠。
+  // 所以初始一律展开，折叠交给下面的 effect；用户点标题仍可临时展开/收起。
   const autoCollapse = useSettings((state) => state.autoCollapseThinking)
-  const [open, setOpen] = useState(!autoCollapse)
+  const [open, setOpen] = useState(true)
+  // 只折叠一次：用户之后手动点开，不该被下一次渲染立刻收回去
+  const autoFoldedRef = useRef(false)
+  useEffect(() => {
+    if (autoCollapse && hasResponse && !autoFoldedRef.current) {
+      autoFoldedRef.current = true
+      setOpen(false)
+    }
+  }, [autoCollapse, hasResponse])
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
   if (view.steps.length === 0 && !(message.thinking && streaming)) {

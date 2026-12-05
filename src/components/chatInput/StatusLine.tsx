@@ -25,18 +25,18 @@ export const StatusLine = ({ sessionId }: { sessionId: string | null }) => {
   return (
     <div className={styles.statusLine} aria-live="polite">
       <span className={styles.model}>
-        <DshIcon name="sparkle" size={12} />
+        <DshIcon name="sparkle" size={14} />
         {model}
       </span>
       {hasMessages ? (
         <span>
-          <DshIcon name="context-injection-outline" size={12} />
+          <DshIcon name="context-injection-outline" size={14} />
           {t('statusContext')} {formatTokens(pressure.tokens)} / {formatTokens(pressure.window)} ({percent}%)
         </span>
       ) : null}
       {hasUsage ? (
         <span>
-          <DshIcon name="data-outline" size={12} />
+          <DshIcon name="data-outline" size={14} />
           {formatTokens(usage.input + usage.cacheWrite + usage.cacheRead + usage.output)} tokens
         </span>
       ) : null}

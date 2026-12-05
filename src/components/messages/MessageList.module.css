@@ -110,6 +110,38 @@
   pointer-events: auto;
 }
 
+/* 官方 HaloRing（ChatFloatingToolViewV2.kt:302）：34dp、颜色 #426EFE，
+   conic 渐变在 1.0 / 0.7 / 0 三个位置，2000ms 线性转一圈无限循环。
+   官方起始相位取 elapsedRealtime % 周期，所以不会从 0 度整齐起步——这里用负延迟模拟。 */
+.jumpBottom::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(66, 110, 254, 0) 0%,
+    rgba(66, 110, 254, 0.7) 70%,
+    #426efe 100%
+  );
+  -webkit-mask: radial-gradient(circle, transparent 0 16px, #000 17px 100%);
+  mask: radial-gradient(circle, transparent 0 16px, #000 17px 100%);
+  animation: haloSpin 2s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes haloSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jumpBottom::before {
+    animation: none;
+  }
+}
+
 .jumpBottom:hover {
   background: var(--dsw-alias-bg-layer-3);
 }

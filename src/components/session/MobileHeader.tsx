@@ -52,11 +52,12 @@ export const MobileHeader = ({ title }: { title?: string }) => {
               tone="primary"
               aria-label={t('compactNow')}
               icon={
-                // viewBox 36 渲染到 20px，strokeWidth 按 36/20 放大才与相邻实心图标的笔画等粗
-                <svg width="20" height="20" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M7 9.5h22" />
-                  <path d="M12 16.5 18 22.5l6-6" />
-                  <path d="M13 27.5h10" />
+                // 直接用 20 的坐标系画满整格；原来 36 格里图形只占一半，渲染成 20px 就显得小。
+                // 1.6 的线宽在 20px 下与相邻实心图标的笔画粗细相当。
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M4 4h12" />
+                  <path d="M7 8.2 10 11.2l3-3" />
+                  <path d="M6.5 16h7" />
                 </svg>
               }
               onClick={() => setCompactOpen(true)}

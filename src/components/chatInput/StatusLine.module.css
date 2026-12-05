@@ -5,7 +5,7 @@
   text-align: center;
   width: 100%;
   max-width: var(--message-list-max-width);
-  margin: 4px auto 0;
+  margin: 2px auto 0;
   padding: 0 16px;
   text-align: center;
   box-sizing: border-box;
@@ -31,9 +31,15 @@
   margin-left: 10px;
 }
 
-/* 图标与文字之间留一点缝，且图标不参与换行 */
+/* 图标与文字之间留一点缝，且图标不参与换行。
+   尺寸 14px 配 12px 文字：16 格画布里自带 1.2px 留白，按字号等比给会显小。 */
+.statusLine > span > span {
+  display: inline-flex;
+  vertical-align: -2px;
+}
+
 .statusLine svg {
-  display: inline-block;
+  display: block;
   margin-right: 4px;
-  vertical-align: -1px;
+  vertical-align: -2px;
 }

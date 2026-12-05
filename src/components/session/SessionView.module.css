@@ -50,7 +50,8 @@
 
 .caveat {
   width: 100%;
-  padding: 6px 0;
+  /* 与上方状态行贴紧一点 */
+  padding: 2px 0;
   font-size: 11px;
   line-height: 16px;
   text-align: center;
