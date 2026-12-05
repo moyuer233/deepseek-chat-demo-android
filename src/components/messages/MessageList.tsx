@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
 import {
@@ -41,8 +41,7 @@ const ESTIMATED_ITEM_HEIGHT = 120
 const OVERSCAN_PX = 600
 /** 首次渲染还不知道视口高度时，先挂最后这么多条（紧接着会滚到底并量出真值） */
 const INITIAL_WINDOW = 12
-/** 少于这么多条就整列表渲染：短会话虚拟化没有收益，反而会在进入会话时抖 */
-const VIRTUAL_THRESHOLD = 40
+
 
 export const MessageList = ({
   session,
@@ -380,10 +379,9 @@ export const MessageList = ({
   offsets[messages.length] = offsetY
   const totalHeight = offsetY
 
-  const useVirtual = messages.length > VIRTUAL_THRESHOLD
   let sliceStart = 0
   let sliceEnd = messages.length
-  if (useVirtual && viewport.height > 0) {
+  if (viewport.height > 0) {
     const windowTop = viewport.top - OVERSCAN_PX
     const windowBottom = viewport.top + viewport.height + OVERSCAN_PX
     while (sliceStart < messages.length && offsets[sliceStart + 1] <= windowTop) {
@@ -393,7 +391,7 @@ export const MessageList = ({
     while (sliceEnd < messages.length && offsets[sliceEnd] < windowBottom) {
       sliceEnd += 1
     }
-  } else if (useVirtual) {
+  } else {
     sliceStart = Math.max(0, messages.length - INITIAL_WINDOW)
   }
 
@@ -442,28 +440,22 @@ export const MessageList = ({
         <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
         <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
           <div ref={contentRef} className={styles.column}>
-            {useVirtual ? (
-              <div className={styles.virtualSpacer} style={{ height: totalHeight }}>
-                {messages.slice(sliceStart, sliceEnd).map((message, offset) => {
-                  const index = sliceStart + offset
-                  return (
-                    <div
-                      key={message.id}
-                      ref={getItemRef(message.id)}
-                      data-mid={message.id}
-                      className={styles.virtualItem}
-                      style={{ top: offsets[index] }}
-                    >
-                      {renderMessage(message, index)}
-                    </div>
-                  )
-                })}
-              </div>
-            ) : (
-              messages.map((message, index) => (
-                <Fragment key={message.id}>{renderMessage(message, index)}</Fragment>
-              ))
-            )}
+            <div className={styles.virtualSpacer} style={{ height: totalHeight }}>
+              {messages.slice(sliceStart, sliceEnd).map((message, offset) => {
+                const index = sliceStart + offset
+                return (
+                  <div
+                    key={message.id}
+                    ref={getItemRef(message.id)}
+                    data-mid={message.id}
+                    className={styles.virtualItem}
+                    style={{ top: offsets[index] }}
+                  >
+                    {renderMessage(message, index)}
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </div>
         </div>
