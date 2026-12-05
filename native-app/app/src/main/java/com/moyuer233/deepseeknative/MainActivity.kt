@@ -565,11 +565,16 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun readArchiveChunk(path: String, offset: Int, size: Int): String {
+            // JS 按 512KB 分块读；这里再兜一层，异常调用不会一次性分配超大数组
+            if (offset < 0 || size <= 0) {
+                return ""
+            }
+            val safeSize = size.coerceAtMost(1 shl 20)
             return try {
                 val file = resolveInExportDir(path) ?: return ""
                 java.io.RandomAccessFile(file, "r").use { raf ->
                     raf.seek(offset.toLong())
-                    val len = minOf(size, (file.length() - offset).toInt().coerceAtLeast(0))
+                    val len = minOf(safeSize, (file.length() - offset).toInt().coerceAtLeast(0))
                     val buf = ByteArray(len)
                     raf.readFully(buf, 0, len)
                     Base64.encodeToString(buf, Base64.NO_WRAP)

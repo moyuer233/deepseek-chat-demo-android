@@ -46,12 +46,19 @@ export const usePreventPageScroll = (enabled: boolean) => {
 const KEYBOARD_MIN_INSET = 150
 
 let keyboardBase = 0
+let keyboardWidth = -1
 let keyboardOpen = false
 const keyboardListeners = new Set<() => void>()
 
 const measureKeyboard = () => {
   const viewport = window.visualViewport
   const height = viewport?.height ?? window.innerHeight
+  const width = viewport?.width ?? window.innerWidth
+  // 宽度变了（横竖屏、分屏、折叠）说明高度变化是布局变化而不是键盘，重取基准
+  if (width !== keyboardWidth) {
+    keyboardWidth = width
+    keyboardBase = height
+  }
   const typing = document.activeElement?.matches('textarea, input:not([type="file"])') === true
   // 没在输入时，当前高度就是基准，顺带吸收旋转与地址栏伸缩带来的变化。
   if (typing) {

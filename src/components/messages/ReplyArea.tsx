@@ -207,10 +207,11 @@ const ThinkingContent = ({
   thinking: boolean
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null)
-  // 每次有新内容就贴到框底：视觉上就是「最新几行在往下流」
+  // 只有本来就在底部才跟随新内容；用户手动往上翻时不要把他拽回去
+  const followRef = useRef(true)
   useLayoutEffect(() => {
     const el = scrollRef.current
-    if (el && thinking) {
+    if (el && thinking && followRef.current) {
       el.scrollTop = el.scrollHeight
     }
   })
@@ -218,6 +219,10 @@ const ThinkingContent = ({
     <div
       ref={scrollRef}
       className={clsx(styles.thinkingScroll, thinking && styles.thinkingScrollActive)}
+      onScroll={(event) => {
+        const el = event.currentTarget
+        followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+      }}
     >
       <Markdown content={text} loading={thinking} cacheKey={cacheKey} disableLink />
     </div>

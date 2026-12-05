@@ -294,8 +294,12 @@ export const MessageList = ({
     return () => observer.disconnect()
   }, [dock])
 
-  // 切会话后一律回到「跟随底部」，避免上一个会话的离开底部状态把按钮残留在新会话里
+  // 切会话后一律回到「跟随底部」，避免上一个会话的离开底部状态把按钮残留在新会话里。
+  // 同时清掉测量缓存：消息 id 不会复用，留着只会随浏览过的会话一直涨内存。
   useLayoutEffect(() => {
+    heightsRef.current.clear()
+    refCache.current.clear()
+    itemElsRef.current.clear()
     setAtBottom(true)
   }, [session.id])
 
@@ -341,6 +345,10 @@ export const MessageList = ({
       }
       scrollTopRef.current = el.scrollTop
       setAtBottom(nearBottom)
+      // 每次滚动都刷新锚点：量高补偿必须以「刚刚滚动到哪儿」为准。
+      // 只在挂载回调里抓一次的话，锚点可能指向已经卸载的消息，补偿直接落空，
+      // 表现就是往上翻时内容整段上窜。
+      anchorRef.current = nearBottom ? null : captureAnchor()
       if (!frameRef.current) {
         frameRef.current = requestAnimationFrame(() => {
           frameRef.current = 0
@@ -360,7 +368,7 @@ export const MessageList = ({
         frameRef.current = 0
       }
     }
-  }, [isMobile, scrollToBottom])
+  }, [captureAnchor, isMobile, scrollToBottom])
 
   // 高度量准之后：跟随时保持贴底，否则把锚点那条消息钉回原来的位置
   useLayoutEffect(() => {
@@ -383,7 +391,10 @@ export const MessageList = ({
       return
     }
     const top = el.getBoundingClientRect().top - scroll.getBoundingClientRect().top
-    scroll.scrollTop += top - anchor.top
+    // 补偿幅度不超过一屏：锚点异常时最多挪一屏，不会一下窜到会话顶部
+    const limit = scroll.clientHeight
+    const delta = top - anchor.top
+    scroll.scrollTop += Math.max(-limit, Math.min(limit, delta))
   }, [measureVersion, scrollToBottom])
 
   // 每条消息的累计偏移。未量到真值的按 ESTIMATED_ITEM_HEIGHT 估，

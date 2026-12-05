@@ -1203,7 +1203,11 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         if (
           error instanceof ApiError &&
           attempt < 1 &&
-          /context|too long|exceed|maximum/i.test(error.message)
+          // 只有真正的「上下文超限」才压缩：429 限流（rate limit exceeded）、
+          // 附件超限（maximum files）这类也带 exceed/maximum 字样，压掉整段历史会掩盖真实错误
+          error.status === 400 &&
+          /context|too long|maximum/i.test(error.message) &&
+          !/rate.?limit|too many requests|qps/i.test(error.message)
         ) {
           const compacted = await compactSession({ getSession, updateCompaction }, sessionId, true)
           reply = settleReply(reply, 'error', Date.now(), {
