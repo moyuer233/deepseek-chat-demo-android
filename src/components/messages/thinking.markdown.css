@@ -1,5 +1,7 @@
 .ds-think-content .ds-markdown {
-  font: var(--dsw-font-markdown-small);
+  font-family: var(--dsw-font-family);
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-secondary);
 
   h1,
@@ -17,7 +19,9 @@
   h4,
   h5,
   h6 {
-    font: var(--dsw-font-markdown-small-strong);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
   }
 
   code {
@@ -38,10 +42,13 @@
   }
 
   th {
-    font: var(--dsw-font-markdown-small-strong);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
   }
   td {
-    font: var(--dsw-font-markdown-small);
+    font-size: 13px;
+    line-height: 20px;
   }
 
   h3 + ul,

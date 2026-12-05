@@ -1,6 +1,6 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   IconBrowseOutline16,
   IconBrowseWarningOutline16,
@@ -142,11 +142,10 @@ const StepItem = ({
         streaming && lastBlock?.startedAt !== undefined && lastBlock.endedAt === undefined
       return (
         <ContentItem isLast={isLast} active={thinking}>
-          <Markdown
-            content={step.blocks.map((block) => block.thinking).join('')}
-            loading={thinking}
+          <ThinkingContent
+            text={step.blocks.map((block) => block.thinking).join('')}
             cacheKey={`${message.id}-${step.key}`}
-            disableLink
+            thinking={thinking}
           />
         </ContentItem>
       )
@@ -193,6 +192,37 @@ const ContentItem = ({
     {children}
   </div>
 )
+
+/**
+ * 思考中的正文：官方是限高的一小块，只显示最新几行，内容在框内往上滚；
+ * 思考结束（或用户手动展开看全文）时不限高。
+ */
+const ThinkingContent = ({
+  text,
+  cacheKey,
+  thinking,
+}: {
+  text: string
+  cacheKey: string
+  thinking: boolean
+}) => {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  // 每次有新内容就贴到框底：视觉上就是「最新几行在往下流」
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (el && thinking) {
+      el.scrollTop = el.scrollHeight
+    }
+  })
+  return (
+    <div
+      ref={scrollRef}
+      className={clsx(styles.thinkingScroll, thinking && styles.thinkingScrollActive)}
+    >
+      <Markdown content={text} loading={thinking} cacheKey={cacheKey} disableLink />
+    </div>
+  )
+}
 
 /** 搜索：普通搜索为「已阅读 N 个网页」，边想边搜为「搜索到 N 个网页」，点击打开搜索结果 */
 const SearchRow = ({

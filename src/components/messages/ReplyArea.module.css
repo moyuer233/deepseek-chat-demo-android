@@ -82,6 +82,23 @@
   }
 }
 
+/* 思考中的小滚动窗：只显示最新几行（约 5 行），内容在框内往上滚。
+   只有「正在思考」时才加 .thinkingScrollActive；收起/展开看全文时高度不受限。 */
+.thinkingScroll {
+  min-width: 0;
+}
+
+.thinkingScrollActive {
+  max-height: 104px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.thinkingScrollActive::-webkit-scrollbar {
+  display: none;
+}
+
 .dot {
   position: absolute;
   top: 9px;
