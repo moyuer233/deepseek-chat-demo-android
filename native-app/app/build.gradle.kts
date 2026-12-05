@@ -55,6 +55,20 @@ android {
         }
     }
 
+    /**
+     * APK 文件名固定为「项目名-版本名.apk」。
+     *
+     * 以前没配这里，每次发版都靠手动指定上传文件名，结果三个版本三种叫法
+     * （DeepSeekChatDemoAndroid-1.1.3 / DeepSeekChat-1.1.4 / app-release），
+     * 下载下来跟项目名对不上。现在由构建自动产出，发版直接传这个文件即可。
+     */
+    applicationVariants.all {
+        outputs.all {
+            (this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl)?.outputFileName =
+                "DeepSeekChatDemoAndroid-$versionName.apk"
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
