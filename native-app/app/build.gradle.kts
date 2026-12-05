@@ -19,8 +19,8 @@ android {
         applicationId = "com.moyuer233.deepseeknative"
         minSdk = 24
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.1.12"
+        versionCode = 19
+        versionName = "1.2.0"
     }
 
     signingConfigs {
