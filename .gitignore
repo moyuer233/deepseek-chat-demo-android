@@ -12,6 +12,7 @@ tmp/
 
 # Android / Capacitor 本地产物
 android/local.properties
+native-app/local.properties
 android/.gradle/
 android/app/build/
 android/build/
@@ -44,3 +45,6 @@ AGENT.md
 demo/
 *.preview.html
 预览*.html
+
+# 官方 APK 逆向产物（153MB，不入库）
+official-2.10.1/

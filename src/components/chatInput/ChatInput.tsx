@@ -7,7 +7,7 @@ import {
   IconThinkOutline14,
 } from '../base/icons.js'
 import { setSearch, setThinking, useSettings } from '../../services/settings.js'
-import { useIsMobile } from '../../app/viewport.js'
+import { useIsMobile, useKeyboardVisible } from '../../app/viewport.js'
 import { sendMessage, stopReply, useChatStore } from '../../services/chat/store.js'
 import {
   addDraftFiles,
@@ -53,6 +53,8 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const thinking = useSettings((state) => state.thinking)
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
+  // 键盘弹出时收起输入框下方那一排，和官方一样只留输入框贴着键盘
+  const keyboardVisible = useKeyboardVisible()
   const search = useSettings((state) => state.search)
   const hasCredential = useSettings((state) => Boolean(state.apiKey || state.accountToken))
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -464,7 +466,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
 
       {dragging ? <DragMask /> : null}
     </div>
-    <StatusLine sessionId={sessionId} />
+    {keyboardVisible ? null : <StatusLine sessionId={sessionId} />}
     </>
   )
 }

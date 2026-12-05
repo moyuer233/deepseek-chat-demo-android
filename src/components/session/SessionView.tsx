@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useIsMobile } from '../../app/viewport.js'
+import { useIsMobile, useKeyboardVisible } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
 import type { Session } from '../../services/chat/types.js'
 import { ChatInput } from '../chatInput/ChatInput.js'
@@ -19,6 +19,8 @@ export const SessionView = ({
 }) => {
   const t = useTranslate()
   const isMobile = useIsMobile()
+  // 键盘弹出时这行文案跟着收起，和官方一样只留输入框贴着键盘
+  const keyboardVisible = useKeyboardVisible()
   const title = session.title || t('untitledChat')
   return (
     <div className={styles.view}>
@@ -37,7 +39,7 @@ export const SessionView = ({
         footer={
           <div className={styles.inputContainer}>
             <ChatInput sessionId={session.id} />
-            <div className={styles.caveat}>{t('contentCaveat')}</div>
+            {keyboardVisible ? null : <div className={styles.caveat}>{t('contentCaveat')}</div>}
           </div>
         }
       />

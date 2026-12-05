@@ -42,6 +42,63 @@ export const usePreventPageScroll = (enabled: boolean) => {
   }, [enabled])
 }
 
+/** 软键盘可见的最小视口收缩量（px）；小于它多半是地址栏伸缩，不算键盘。 */
+const KEYBOARD_MIN_INSET = 150
+
+let keyboardBase = 0
+let keyboardOpen = false
+const keyboardListeners = new Set<() => void>()
+
+const measureKeyboard = () => {
+  const viewport = window.visualViewport
+  const height = viewport?.height ?? window.innerHeight
+  const typing = document.activeElement?.matches('textarea, input:not([type="file"])') === true
+  // 没在输入时，当前高度就是基准，顺带吸收旋转与地址栏伸缩带来的变化。
+  if (typing) {
+    keyboardBase = Math.max(keyboardBase, height)
+  } else {
+    keyboardBase = height
+  }
+  // ponytail: 只比较高度差，外接键盘或悬浮键盘不会触发；要更准得问原生壳要 IME insets。
+  const next = typing && keyboardBase - height > KEYBOARD_MIN_INSET
+  if (next === keyboardOpen) {
+    return
+  }
+  keyboardOpen = next
+  for (const listener of keyboardListeners) {
+    listener()
+  }
+}
+
+const subscribeKeyboard = (onChange: () => void) => {
+  if (keyboardListeners.size === 0) {
+    const viewport = window.visualViewport
+    keyboardBase = viewport?.height ?? window.innerHeight
+    viewport?.addEventListener('resize', measureKeyboard)
+    viewport?.addEventListener('scroll', measureKeyboard)
+    window.addEventListener('resize', measureKeyboard)
+    document.addEventListener('focusin', measureKeyboard)
+    document.addEventListener('focusout', measureKeyboard)
+    measureKeyboard()
+  }
+  keyboardListeners.add(onChange)
+  return () => {
+    keyboardListeners.delete(onChange)
+    if (keyboardListeners.size > 0) {
+      return
+    }
+    const viewport = window.visualViewport
+    viewport?.removeEventListener('resize', measureKeyboard)
+    viewport?.removeEventListener('scroll', measureKeyboard)
+    window.removeEventListener('resize', measureKeyboard)
+    document.removeEventListener('focusin', measureKeyboard)
+    document.removeEventListener('focusout', measureKeyboard)
+  }
+}
+
+/** 软键盘是否正占据屏幕底部；输入框聚焦但键盘未弹出（外接键盘）时为 false。 */
+export const useKeyboardVisible = () => useSyncExternalStore(subscribeKeyboard, () => keyboardOpen)
+
 /** 移动端页面跟随视觉视口，键盘弹出后顶栏和输入框仍留在可见区域。 */
 export const useMobileViewport = (enabled: boolean) => {
   const frameRef = useRef<HTMLDivElement>(null)

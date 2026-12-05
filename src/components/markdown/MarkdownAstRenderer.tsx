@@ -1,4 +1,4 @@
-import { createElement, memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { createElement, memo, useLayoutEffect, useMemo, useRef } from 'react'
 import clsx from 'clsx'
 import type {
   BlockContent,
@@ -145,14 +145,10 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
   }
 })
 
-// 按 \n 拆行插 <br>：源文每个换行（含软换行）都渲染为视觉换行
+// Markdown 的软换行（源文里单个 \n）按一个空格渲染，和官方一致；
+// 硬换行由解析器产出的 break 节点处理，这里不再自己插 <br>。
 const TextContent = memo(function TextContent({ children }: { children: string }) {
-  const result: ReactNode[] = []
-  children.split(/\r?\n/).forEach((line, index) => {
-    result.push(<span key={index + 's'}>{line}</span>, <br key={index + 'br'} />)
-  })
-  result.pop()
-  return result
+  return <>{children.replace(/[ \t]*\r?\n[ \t]*/g, ' ')}</>
 })
 
 const MarkdownBlockContentOrDefinitionContent = memo(

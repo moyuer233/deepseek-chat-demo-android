@@ -1,14 +1,10 @@
 import { useSettings } from '../settings.js'
 import { streamMessage } from '../api/client.js'
-import { estimateTokens, plainText } from './tokens.js'
+import { CONTEXT_WINDOW, estimateTokens, plainText, resolveBudgets } from './tokens.js'
 import type { Message, Session } from './types.js'
 
-/** 官方 /models 声明：deepseek-flash 与 deepseek-v4-pro 均为 1M 上下文 */
-export const CONTEXT_WINDOW = 1_048_576
-/** 阈值比例：DSH 默认 0.8，即 102.4k 触发 */
-const DEFAULT_THRESHOLD_RATIO = 0.8
-/** 最近内容保留比例：DSH 默认 0.16 */
-const DEFAULT_RETAIN_RATIO = 0.16
+export { CONTEXT_WINDOW, DEFAULT_THRESHOLD_TOKENS, resolveBudgets } from './tokens.js'
+
 /** 单次摘要请求最多送入字符数 */
 const MAX_TRANSCRIPT_CHARS = 400_000
 
@@ -128,12 +124,13 @@ export const compactSession = async (store: CompactionStore, sessionId: string, 
   if (!session || session.messages.length <= 2) {
     return false
   }
-  const threshold = settings.compactThresholdTokens || Math.floor(CONTEXT_WINDOW * DEFAULT_THRESHOLD_RATIO)
+  const budgets = resolveBudgets(CONTEXT_WINDOW)
+  const threshold = settings.compactThresholdTokens || budgets.thresholdTokens
   const total = estimateTokens(session.messages)
   if (!force && total < threshold) {
     return false
   }
-  const retainTokens = Math.floor(CONTEXT_WINDOW * DEFAULT_RETAIN_RATIO)
+  const retainTokens = budgets.retainTokens
   // 手动压缩：保留最近 4 条原文即可，让「立即压缩」在小会话上也能验证效果
   const cutoffIndex = force
     ? Math.max(0, session.messages.length - 5)
