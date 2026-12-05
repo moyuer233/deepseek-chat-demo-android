@@ -272,13 +272,6 @@ export const NativeSettings = ({ onClose }: { onClose: () => void }) => {
               value={autoCompact ? t('enabled') : t('disabled')}
               onClick={() => setAutoCompact(!autoCompact)}
             />
-            <Row
-              icon={<DshIcon name="think-outline" size={16} />}
-              title={t('autoCollapseThinking')}
-              value={autoCollapseThinking ? t('enabled') : t('disabled')}
-              onClick={() => setAutoCollapseThinking(!autoCollapseThinking)}
-            />
-            <div className={styles.settingDesc}>{t('autoCollapseThinkingDesc')}</div>
           </div>
           <div className={styles.section}>{t('usageSession')}</div>
           <div className={styles.card}>
@@ -419,6 +412,12 @@ export const NativeSettings = ({ onClose }: { onClose: () => void }) => {
           <Row icon={<DshIcon name="sparkle" size={16} />} title={t('chatSettings')} onClick={() => setPage('chat')} />
           <Row icon={<IconGlobeLanguageOutline14 />} title={t('settingsLocalePreference')} value={locale === 'zh-CN' ? '中文' : 'English'} onClick={cycleLocale} />
           <Row icon={<IconDarkOutline16 />} title={t('avatarMenuSettingsDialogThemeItemLabel')} value={themeLabel} onClick={cycleTheme} />
+          <Row
+            icon={<DshIcon name="think-outline" size={16} />}
+            title={t('autoCollapseThinking')}
+            value={autoCollapseThinking ? t('enabled') : t('disabled')}
+            onClick={() => setAutoCollapseThinking(!autoCollapseThinking)}
+          />
         </div>
 
         <div className={styles.section}>{t('nativeSettingsVoice')}</div>

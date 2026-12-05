@@ -48,3 +48,6 @@ demo/
 
 # 官方 APK 逆向产物（153MB，不入库）
 official-2.10.1/
+
+# Kotlin/Gradle 本机构建缓存
+.kotlin/

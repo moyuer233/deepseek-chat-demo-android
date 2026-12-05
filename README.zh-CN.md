@@ -60,7 +60,7 @@ DeepSeek Chat Demo Android 是一个开源的非官方安卓客户端：用**你
 
 ### 📦 直接安装
 
-从 [Releases](https://github.com/moyuer233/deepseek-chat-demo-android/releases) 下载 APK（当前 **1.1.6**，versionCode 12，约 2.9 MB），Android 7.0 及以上，自签名。
+从 [Releases](https://github.com/moyuer233/deepseek-chat-demo-android/releases) 下载 APK（当前 **1.1.7**，versionCode 13，约 2.9 MB），Android 7.0 及以上，自签名。
 
 装好后二选一：填自己的 API Key，或用 DeepSeek 开放平台账号授权（免 Key）。
 

@@ -14,6 +14,7 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +40,8 @@ import org.json.JSONObject
 /** 只保留 chat-demo WebView 壳与必要原生桥（登录授权/导入导出/充值/相机/麦克风）。 */
 class MainActivity : ComponentActivity() {
     private var webViewRef: SwipeWebView? = null
+    /** WebView 外面的容器：系统栏 padding 区域露出的是它的背景色，切换深浅色要跟着改。 */
+    private var rootViewRef: android.widget.FrameLayout? = null
     private var authLauncher: ActivityResultLauncher<Intent>? = null
     private var chatImportLauncher: ActivityResultLauncher<Intent>? = null
     private var fileChooserLauncher: ActivityResultLauncher<Array<String>>? = null
@@ -54,7 +57,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // 网页的深浅色由用户自己切、跟系统无关，原生必须记住上次的值；
+        // 否则重启后在「系统浅色 + 网页深色」的组合下会把状态栏画成白底白字。
+        ThemeState.mode = getSharedPreferences("app", MODE_PRIVATE).getInt(KEY_THEME_MODE, 0)
+        applyEdgeToEdge()
         // 用应用内语言偏好初始化原生文案（Web 侧启动后会再同步一次）
         NativeCopy.setLanguage(
             getSharedPreferences("app", MODE_PRIVATE).getString("locale", null)
@@ -305,6 +311,9 @@ class MainActivity : ComponentActivity() {
         }
         rootView.addView(web, android.widget.FrameLayout.LayoutParams(-1, -1))
         setContentView(rootView)
+        rootViewRef = rootView
+        // 首帧就按当前主题填色，避免网页脚本通知到原生之前状态栏是白底白字
+        applySystemBarAppearance()
         web.loadUrl("https://appassets.androidplatform.net/web/index.html")
     }
 
@@ -355,26 +364,56 @@ class MainActivity : ComponentActivity() {
      * 深色模式必须用浅色图标（isAppearanceLight* = false），否则状态栏上的时间/电量
      * 会是黑字压在深色背景上。Web 端主题独立于系统，所以只能由 Web 显式告知。
      */
+    /** App 实际生效的深浅色：以网页告知的为准，未告知（0）时跟随系统。 */
+    private fun isAppDark(): Boolean = when (ThemeState.mode) {
+        1 -> false
+        2 -> true
+        else -> (resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+
+    /**
+     * 开边到边，并让系统栏图标按「App 主题」而不是系统深浅色决定。
+     *
+     * enableEdgeToEdge() 默认用 resources.configuration.uiMode 判断深浅色，
+     * 但我们的网页主题是用户手动切的、与系统无关；用默认值就会出现
+     * 深色网页配黑色状态栏图标，时间电量直接看不见。
+     */
+    private fun applyEdgeToEdge() {
+        val dark = isAppDark()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ) { dark },
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ) { dark },
+        )
+    }
+
     private fun applySystemBarAppearance() {
-        val dark = when (ThemeState.mode) {
-            1 -> false
-            2 -> true
-            else -> (resources.configuration.uiMode and
-                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                android.content.res.Configuration.UI_MODE_NIGHT_YES
-        }
+        val dark = isAppDark()
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.isAppearanceLightStatusBars = !dark
         controller.isAppearanceLightNavigationBars = !dark
-        // 边到边绘制下系统栏透明，图标颜色由上面的 appearance 决定；
-        // 这里再显式设一次透明，避免某些 ROM 在深浅色切换后回填默认色。
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        // WebView 外面那层 FrameLayout 给系统栏留了 padding，那块露出的是容器背景色。
+        // 只把图标改成浅色而不填背景，深色模式下就是白图标压白底，状态栏看起来是空的；
+        // 所以容器背景与系统栏色必须一起按主题走。
+        val barColor = if (dark) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        window.statusBarColor = barColor
+        window.navigationBarColor = barColor
+        rootViewRef?.setBackgroundColor(barColor)
     }
 
     private companion object {
         /** 导出临时文件最长保留 6 小时。 */
         const val EXPORT_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1000L
+
+        /** Web 侧主题模式（0 跟随系统、1 浅色、2 深色）的持久化键。 */
+        const val KEY_THEME_MODE = "theme_mode"
     }
 
     inner class Bridge {
@@ -480,6 +519,9 @@ class MainActivity : ComponentActivity() {
         fun setThemeMode(mode: Int) {
             runOnUiThread {
                 ThemeState.mode = mode
+                // 记住网页的选择：重启后先按它画系统栏，等页内脚本再同步一次
+                getSharedPreferences("app", MODE_PRIVATE).edit().putInt(KEY_THEME_MODE, mode).apply()
+                applyEdgeToEdge()
                 applySystemBarAppearance()
             }
         }
