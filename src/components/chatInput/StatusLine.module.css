@@ -1,6 +1,8 @@
 .statusLine {
   display: flex;
-  flex-wrap: wrap;
+  /* 模型 / 上下文 / token 必须挤在同一行：手机上宽度不够时宁可整体收缩，
+     也不换行——换行会把输入框顶高一整行，打字时布局跳动。 */
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
   gap: 4px 10px;
@@ -15,6 +17,8 @@
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-caption);
   white-space: nowrap;
+  /* nowrap 下万一三块加起来还是超出，整体裁掉而不是让页面横向滚动 */
+  overflow: hidden;
 }
 
 .model {
@@ -29,4 +33,9 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  /* 单行放不下时按比例收缩，超出的文字用省略号收掉，而不是把整行撑破或换行 */
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
