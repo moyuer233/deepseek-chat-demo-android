@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
-import { useSettings, setAutoCompact, setLocale, setModel, setThemePreference, setTtsVoice } from '../../services/settings.js'
+import {
+  useSettings,
+  setAutoCollapseThinking,
+  setAutoCompact,
+  setLocale,
+  setModel,
+  setThemePreference,
+  setTtsVoice,
+} from '../../services/settings.js'
 import { nativeShell, readArchiveFile, requestChatArchive } from '../../services/deepseek/shell.js'
 import { showToast } from '../base/toastState.js'
 import {
@@ -54,6 +62,7 @@ export const NativeSettings = ({ onClose }: { onClose: () => void }) => {
   const theme = useSettings((s) => s.themePreference)
   const voice = useSettings((s) => s.ttsVoice)
   const autoCompact = useSettings((s) => s.autoCompact)
+  const autoCollapseThinking = useSettings((s) => s.autoCollapseThinking)
   const model = useSettings((s) => s.model)
   const activeId = useChatStore((state) => state.activeId)
   const [page, setPage] = useState<'main' | 'account' | 'data' | 'chat'>('main')
@@ -263,6 +272,13 @@ export const NativeSettings = ({ onClose }: { onClose: () => void }) => {
               value={autoCompact ? t('enabled') : t('disabled')}
               onClick={() => setAutoCompact(!autoCompact)}
             />
+            <Row
+              icon={<DshIcon name="think-outline" size={16} />}
+              title={t('autoCollapseThinking')}
+              value={autoCollapseThinking ? t('enabled') : t('disabled')}
+              onClick={() => setAutoCollapseThinking(!autoCollapseThinking)}
+            />
+            <div className={styles.settingDesc}>{t('autoCollapseThinkingDesc')}</div>
           </div>
           <div className={styles.section}>{t('usageSession')}</div>
           <div className={styles.card}>

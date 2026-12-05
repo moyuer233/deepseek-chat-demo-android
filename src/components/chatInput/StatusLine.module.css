@@ -1,11 +1,8 @@
 .statusLine {
-  display: flex;
-  /* 模型 / 上下文 / token 必须挤在同一行：手机上宽度不够时宁可整体收缩，
-     也不换行——换行会把输入框顶高一整行，打字时布局跳动。 */
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: center;
-  gap: 4px 10px;
+  /* 纯文本流：不依赖 flex 收缩。flex 子项在窄屏上会因 min-content 而换行，
+     而 block + inline 子元素 + nowrap 是唯一能保证「永远一行」的布局。 */
+  display: block;
+  text-align: center;
   width: 100%;
   max-width: var(--message-list-max-width);
   margin: 4px auto 0;
@@ -29,13 +26,18 @@
   color: var(--dsw-alias-brand-text);
 }
 
+/* 三块之间用空隙隔开；inline 元素在同一行内依次排列，永不换行 */
 .statusLine > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  /* 单行放不下时按比例收缩，超出的文字用省略号收掉，而不是把整行撑破或换行 */
-  min-width: 0;
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: inline;
+}
+
+.statusLine > span + span {
+  margin-left: 10px;
+}
+
+/* 图标与文字之间留一点缝，且图标不参与换行 */
+.statusLine svg {
+  display: inline-block;
+  margin-right: 4px;
+  vertical-align: -1px;
 }

@@ -6,7 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -17,9 +17,23 @@ val TextSecondary = Color(0xFF6B7280)
 val FieldGray = Color(0xFFF3F4F6)
 val BorderGray = Color(0xFFE5E7EB)
 
-/** 主题模式：0 跟随系统、1 浅色、2 深色。 */
+/**
+ * 主题模式：0 跟随系统、1 浅色、2 深色。
+ *
+ * 这里用 @Volatile 普通字段而不是 Compose 的 mutableStateOf：
+ * WebView 的 JS 桥在非 Compose 线程写入，读取方（系统栏外观）也在普通方法里，
+ * 走 Compose 快照反而可能读到旧值或触发快照冲突。
+ */
 object ThemeState {
-    var mode by mutableStateOf(0)
+    /** 供 Compose 观察的重组信号；与 mode 同步更新。 */
+    internal var revision by mutableIntStateOf(0)
+
+    @Volatile
+    var mode: Int = 0
+        set(value) {
+            field = value
+            revision++
+        }
 }
 
 private val Colors = lightColorScheme(
@@ -81,6 +95,8 @@ val LocalAppColors = staticCompositionLocalOf { LightAppColors }
 
 @Composable
 fun DeepSeekTheme(content: @Composable () -> Unit) {
+    // 订阅 revision，Web 侧改主题时 Compose 也会跟着重组
+    ThemeState.revision
     val dark = when (ThemeState.mode) {
         1 -> false
         2 -> true

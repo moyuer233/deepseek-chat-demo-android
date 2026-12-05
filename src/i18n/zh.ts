@@ -131,6 +131,8 @@ export const zh = {
   chatSettings: "对话",
   modelSetting: "模型",
   contextCompression: "上下文压缩",
+  autoCollapseThinking: "思考内容自动折叠",
+  autoCollapseThinkingDesc: "开启后，思考结束后将自动折叠思考内容",
   enabled: "开",
   disabled: "关",
   checkUpdate: "检查更新",

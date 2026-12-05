@@ -131,6 +131,8 @@ export const en = {
   chatSettings: "Chat",
   modelSetting: "Model",
   contextCompression: "Context compression",
+  autoCollapseThinking: "Auto-collapse thinking content",
+  autoCollapseThinkingDesc: "When on, thinking content collapses automatically once thinking ends",
   enabled: "On",
   disabled: "Off",
   checkUpdate: "Check for updates",

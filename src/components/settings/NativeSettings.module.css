@@ -54,6 +54,14 @@
   line-height: 20px;
   color: var(--dsw-alias-label-caption);
 }
+/* 设置项的说明文字：跟行标题左对齐（让开 16px 图标 + 间距），字号比正文小一档 */
+.settingDesc {
+  margin: -6px 16px 10px 42px;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .card {
   overflow: hidden;
   border-radius: 16px;
