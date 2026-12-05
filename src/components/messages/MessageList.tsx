@@ -35,8 +35,12 @@ import styles from './MessageList.module.css'
 /** 距底部小于该值时视为在底部，流式内容增长时跟随 */
 const STICKY_THRESHOLD = 40
 const EMPTY_VERSIONS: MessageVersions = { ids: [], index: -1 }
-/** 首屏只渲染最近这么多条；更早的消息按「显示更早」逐批展开，避免长会话一次解析上百条 Markdown */
-const PAGE_SIZE = 25
+/** 还没量过高度的消息按这个估；量到真值后会被替换 */
+const ESTIMATED_ITEM_HEIGHT = 120
+/** 视口上下各多挂这么多像素，滚动时不至于露出一片空白 */
+const OVERSCAN_PX = 600
+/** 首次渲染还不知道视口高度时，先挂最后这么多条（紧接着会滚到底并量出真值） */
+const INITIAL_WINDOW = 12
 
 export const MessageList = ({
   session,
@@ -72,16 +76,6 @@ export const MessageList = ({
   const [previousVersions, setPreviousVersions] = useState(() =>
     buildMessageVersions(session, new Map())
   )
-  // 首屏渲染的可见窗口大小。用「会话 id 参与的状态」而不是 effect 重置：
-  // effect 在 render 之后执行，切会话第一帧会拿上一个会话展开后的旧窗口去渲染，
-  // 正好是本要避免的全量解析，随后又缩回一页（双倍解析 + 闪烁）。
-  const [windowState, setWindowState] = useState({ sessionId: session.id, count: PAGE_SIZE })
-  const windowCount = windowState.sessionId === session.id ? windowState.count : PAGE_SIZE
-  const setWindowCount = (next: number | ((count: number) => number)) =>
-    setWindowState((state) => {
-      const base = state.sessionId === session.id ? state.count : PAGE_SIZE
-      return { sessionId: session.id, count: typeof next === 'function' ? next(base) : next }
-    })
   const versions = useMemo(
     () => buildMessageVersions(session, previousVersions),
     [session, previousVersions]
@@ -89,7 +83,97 @@ export const MessageList = ({
   if (versions !== previousVersions) {
     setPreviousVersions(versions)
   }
-  const lastMessageId = messages.at(-1)?.id
+
+  // ——— 虚拟滚动 ———
+  // 官方用 Compose LazyColumn，只组合视口内的 item。这里同理：消息按实测高度绝对定位，
+  // 只挂载视口 ± OVERSCAN_PX 之内的那些，其余用一块定高的占位撑住滚动条长度。
+  // 之前「只渲染最近 25 条 + 显示更早」的临时方案因此可以去掉。
+  const heightsRef = useRef(new Map<string, number>())
+  const itemElsRef = useRef(new Map<string, HTMLElement>())
+  const observerRef = useRef<ResizeObserver | null>(null)
+  const anchorRef = useRef<{ id: string; top: number } | null>(null)
+  const frameRef = useRef(0)
+  const [measureVersion, setMeasureVersion] = useState(0)
+  const [viewport, setViewport] = useState({ top: 0, height: 0 })
+
+  const queueMeasure = useCallback(() => {
+    setMeasureVersion((version) => version + 1)
+  }, [])
+
+  /** 记下视口顶部附近的那条消息，高度变化后用它把阅读位置钉住 */
+  const captureAnchor = useCallback(() => {
+    const scroll = scrollRef.current
+    if (!scroll || stickyRef.current) {
+      return null
+    }
+    const scrollTop = scroll.getBoundingClientRect().top
+    let chosen: { id: string; top: number } | null = null
+    for (const [id, el] of itemElsRef.current) {
+      const top = el.getBoundingClientRect().top - scrollTop
+      if (top + el.offsetHeight <= 0) {
+        continue
+      }
+      if (!chosen || top < chosen.top) {
+        chosen = { id, top }
+      }
+    }
+    return chosen
+  }, [])
+
+  // 一个 ResizeObserver 管所有已挂载的消息：流式输出、图片加载、折叠展开都会改高度
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver((entries) => {
+      if (!anchorRef.current) {
+        anchorRef.current = captureAnchor()
+      }
+      let changed = false
+      for (const entry of entries) {
+        const el = entry.target as HTMLElement
+        const id = el.dataset.mid
+        if (!id) {
+          continue
+        }
+        const height = el.getBoundingClientRect().height
+        if (height > 0 && heightsRef.current.get(id) !== height) {
+          heightsRef.current.set(id, height)
+          changed = true
+        }
+      }
+      if (changed) {
+        queueMeasure()
+      }
+    })
+    observerRef.current = observer
+    for (const el of itemElsRef.current.values()) {
+      observer.observe(el)
+    }
+    return () => {
+      observer.disconnect()
+      observerRef.current = null
+    }
+  }, [captureAnchor, queueMeasure])
+
+  const setItemRef = useCallback(
+    (id: string) => (el: HTMLDivElement | null) => {
+      const previous = itemElsRef.current.get(id)
+      if (previous && previous !== el) {
+        observerRef.current?.unobserve(previous)
+        itemElsRef.current.delete(id)
+      }
+      if (!el) {
+        return
+      }
+      itemElsRef.current.set(id, el)
+      observerRef.current?.observe(el)
+      const height = el.getBoundingClientRect().height
+      if (height > 0 && heightsRef.current.get(id) !== height) {
+        heightsRef.current.set(id, height)
+        queueMeasure()
+      }
+    },
+    [queueMeasure]
+  )
+
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current
     if (el && stickyRef.current) {
@@ -138,9 +222,9 @@ export const MessageList = ({
     }
     stickyRef.current = true
     scrollToBottom()
-  }, [session.id, lastMessageId, scrollToBottom])
+  }, [session.id, messages.at(-1)?.id, scrollToBottom])
 
-  useEffect(closeSearchPanel, [session.id, lastMessageId])
+  useEffect(closeSearchPanel, [session.id, messages.at(-1)?.id])
 
   useLayoutEffect(() => {
     const el = footerRef.current
@@ -197,6 +281,8 @@ export const MessageList = ({
     } else {
       el.scrollTop = scrollTopRef.current
     }
+    const syncViewport = () => setViewport({ top: el.scrollTop, height: el.clientHeight })
+    syncViewport()
     const onScroll = () => {
       const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICKY_THRESHOLD
       // 仅在用户向上滚动时停止跟随底部，布局或内容增高时保持跟随状态。
@@ -207,18 +293,82 @@ export const MessageList = ({
       }
       scrollTopRef.current = el.scrollTop
       setAtBottom(nearBottom)
+      if (!frameRef.current) {
+        frameRef.current = requestAnimationFrame(() => {
+          frameRef.current = 0
+          syncViewport()
+        })
+      }
     }
     el.addEventListener('scroll', onScroll, { passive: true })
-    return () => el.removeEventListener('scroll', onScroll)
+    // 键盘弹出 / 窗口尺寸变化时 clientHeight 会变，但不会触发 scroll
+    const resizeObserver = new ResizeObserver(() => {
+      setViewport({ top: el.scrollTop, height: el.clientHeight })
+    })
+    resizeObserver.observe(el)
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      resizeObserver.disconnect()
+      if (frameRef.current) {
+        cancelAnimationFrame(frameRef.current)
+        frameRef.current = 0
+      }
+    }
   }, [isMobile, scrollToBottom])
+
+  // 高度量准之后：跟随时保持贴底，否则把锚点那条消息钉回原来的位置
+  useLayoutEffect(() => {
+    if (measureVersion === 0) {
+      return
+    }
+    if (stickyRef.current) {
+      anchorRef.current = null
+      scrollToBottom()
+      return
+    }
+    const anchor = anchorRef.current
+    anchorRef.current = null
+    const scroll = scrollRef.current
+    if (!anchor || !scroll) {
+      return
+    }
+    const el = itemElsRef.current.get(anchor.id)
+    if (!el) {
+      return
+    }
+    const top = el.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+    scroll.scrollTop += top - anchor.top
+  }, [measureVersion, scrollToBottom])
+
+  // 每条消息的累计偏移。未量到真值的按 ESTIMATED_ITEM_HEIGHT 估，
+  // 量到后会触发 measureVersion 变化重新算。
+  const offsets = new Array<number>(messages.length + 1)
+  let offsetY = 0
+  for (let i = 0; i < messages.length; i += 1) {
+    offsets[i] = offsetY
+    offsetY += heightsRef.current.get(messages[i].id) ?? ESTIMATED_ITEM_HEIGHT
+  }
+  offsets[messages.length] = offsetY
+  const totalHeight = offsetY
+
+  let sliceStart = 0
+  let sliceEnd = messages.length
+  if (viewport.height > 0) {
+    const windowTop = viewport.top - OVERSCAN_PX
+    const windowBottom = viewport.top + viewport.height + OVERSCAN_PX
+    while (sliceStart < messages.length && offsets[sliceStart + 1] <= windowTop) {
+      sliceStart += 1
+    }
+    sliceEnd = sliceStart
+    while (sliceEnd < messages.length && offsets[sliceEnd] < windowBottom) {
+      sliceEnd += 1
+    }
+  } else {
+    sliceStart = Math.max(0, messages.length - INITIAL_WINDOW)
+  }
 
   const lastIndex = messages.length - 1
   const uploadRetryId = getUploadRetryId(messages, streaming)
-  // 可见窗口：从末尾往前取 visibleCount 条，开头补一个「显示更早」按钮
-  const visibleCount = Math.min(messages.length, windowCount)
-  const startIndex = messages.length - visibleCount
-  const hiddenCount = startIndex
-  const shown = startIndex > 0 ? messages.slice(startIndex) : messages
   return (
     <ScrollToBottomContext.Provider value={scrollToBottom}>
       {/* 官方是「悬浮」结构：消息列表占满整高，输入框浮在它上面（消息可以滚到输入框
@@ -239,66 +389,54 @@ export const MessageList = ({
         <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
         <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
           <div ref={contentRef} className={styles.column}>
-            {hiddenCount > 0 ? (
-              <button
-                type="button"
-                className={styles.loadEarlier}
-                onClick={() => {
-                  // 记录当前高度，展开后把视口保持在原来的那条消息上
-                  const el = scrollRef.current
-                  const before = el?.scrollHeight ?? 0
-                  const beforeTop = el?.scrollTop ?? 0
-                  setWindowCount((count) => count + PAGE_SIZE)
-                  const restore = () => {
-                    if (!el) {
-                      return
-                    }
-                    el.scrollTop = beforeTop + (el.scrollHeight - before)
-                  }
-                  // 同步渲染的高度能立刻算准；图片/图表是异步增高的，
-                  // 再等一帧补一次，避免视口漂移
-                  requestAnimationFrame(() => {
-                    restore()
-                    requestAnimationFrame(restore)
-                  })
-                }}
-              >
-                {t('loadEarlierMessages', { count: Math.min(hiddenCount, PAGE_SIZE) })}
-              </button>
-            ) : null}
-            {shown.map((message, offset) => {
-              const index = startIndex + offset
-              return message.role === 'user' ? (
-                <UserMessage
-                  key={message.id}
-                  sessionId={session.id}
-                  message={message}
-                  retryUploadId={uploadRetryId}
-                  isFirst={index === 0}
-                  isLast={index === lastIndex || index === lastIndex - 1}
-                  busy={streaming}
-                  versions={versions.get(message.id) ?? EMPTY_VERSIONS}
-                  onSelectVersion={selectVersion}
-                />
-              ) : (
-                <AssistantMessage
-                  key={message.id}
-                  sessionId={session.id}
-                  message={message}
-                  isLast={index === lastIndex}
-                  streaming={streaming && index === lastIndex}
-                  busy={streaming}
-                  versions={versions.get(message.id) ?? EMPTY_VERSIONS}
-                  onSelectVersion={selectVersion}
-                />
-              )
-            })}
+            <div className={styles.virtualSpacer} style={{ height: totalHeight }}>
+              {messages.slice(sliceStart, sliceEnd).map((message, offset) => {
+                const index = sliceStart + offset
+                return (
+                  <div
+                    key={message.id}
+                    ref={setItemRef(message.id)}
+                    data-mid={message.id}
+                    className={styles.virtualItem}
+                    style={{ top: offsets[index] }}
+                  >
+                    {message.role === 'user' ? (
+                      <UserMessage
+                        sessionId={session.id}
+                        message={message}
+                        retryUploadId={uploadRetryId}
+                        isFirst={index === 0}
+                        isLast={index === lastIndex || index === lastIndex - 1}
+                        busy={streaming}
+                        versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+                        onSelectVersion={selectVersion}
+                      />
+                    ) : (
+                      <AssistantMessage
+                        sessionId={session.id}
+                        message={message}
+                        isLast={index === lastIndex}
+                        streaming={streaming && index === lastIndex}
+                        busy={streaming}
+                        versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+                        onSelectVersion={selectVersion}
+                      />
+                    )}
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </div>
         </div>
         <button
           type="button"
-          className={clsx(styles.jumpBottom, !atBottom && styles.jumpBottomVisible)}
+          className={clsx(
+            styles.jumpBottom,
+            !atBottom && styles.jumpBottomVisible,
+            // 光环只在生成中才转（用户观察到的官方行为）
+            streaming && styles.jumpBottomGenerating
+          )}
           aria-label={t('goToBottom')}
           title={t('goToBottom')}
           onClick={jumpToBottom}

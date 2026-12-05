@@ -50,8 +50,8 @@
 
 .caveat {
   width: 100%;
-  /* 与上方状态行贴紧一点 */
-  padding: 2px 0;
+  /* 紧贴状态行，视觉上就是它的下一行（不留额外内边距） */
+  padding: 0;
   font-size: 11px;
   line-height: 16px;
   text-align: center;

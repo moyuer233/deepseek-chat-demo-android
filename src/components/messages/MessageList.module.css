@@ -74,6 +74,25 @@
   padding-bottom: calc(var(--composer-height, 160px) + 16px);
 }
 
+/* 虚拟滚动：占位块撑出总高度，每条消息绝对定位到自己的偏移上。
+   官方用 Compose LazyColumn 只组合视口内的 item，这里是同一思路。
+   绝对定位让每条消息自己成为一个 BFC 根，子元素的外边距被包在里面，
+   量到的高度就等于它在流里占的高度，不会因为相邻外边距合并而算少。 */
+.virtualSpacer {
+  position: relative;
+  width: 100%;
+}
+
+.virtualItem {
+  position: absolute;
+  left: 0;
+  right: 0;
+  /* 上外边距交给上一条的 margin-bottom，避免两条之间空出两倍 */
+  & > :first-child {
+    margin-top: 0;
+  }
+}
+
 /* 「转至底部」：照官方 2.10.1 的 ic_chevron_down_outline_20 —— 20dp 图标、34dp 圆钮，
    离开底部才出现（vr1.java:2020 的显示条件是「滚动偏移 > 0」）。 */
 .jumpBottom {
@@ -110,11 +129,17 @@
   pointer-events: auto;
 }
 
+/* 光环只在生成中显示：用户观察到官方只有输出时才转 */
+.jumpBottomGenerating::before {
+  display: block;
+}
+
 /* 官方 HaloRing（ChatFloatingToolViewV2.kt:302）：34dp、颜色 #426EFE，
    conic 渐变在 1.0 / 0.7 / 0 三个位置，2000ms 线性转一圈无限循环。
    官方起始相位取 elapsedRealtime % 周期，所以不会从 0 度整齐起步——这里用负延迟模拟。 */
 .jumpBottom::before {
   content: '';
+  display: none;
   position: absolute;
   inset: -2px;
   border-radius: 50%;

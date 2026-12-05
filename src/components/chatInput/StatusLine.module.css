@@ -5,12 +5,13 @@
   text-align: center;
   width: 100%;
   max-width: var(--message-list-max-width);
-  margin: 2px auto 0;
+  /* 与下方「AI 生成」提示贴成连续两行：外边距清零，行高收到 16 */
+  margin: 0 auto;
   padding: 0 16px;
   text-align: center;
   box-sizing: border-box;
   font-size: 12px;
-  line-height: 18px;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-caption);
   white-space: nowrap;
