@@ -36,11 +36,13 @@ export const SessionView = ({
       <MessageList
         session={session}
         streaming={streaming}
-        footer={
+        composer={
           <div className={styles.inputContainer}>
             <ChatInput sessionId={session.id} />
-            {keyboardVisible ? null : <div className={styles.caveat}>{t('contentCaveat')}</div>}
           </div>
+        }
+        dock={
+          keyboardVisible ? null : <div className={styles.caveat}>{t('contentCaveat')}</div>
         }
       />
     </div>

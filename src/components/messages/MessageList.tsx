@@ -41,11 +41,15 @@ const PAGE_SIZE = 25
 export const MessageList = ({
   session,
   streaming,
-  footer,
+  composer,
+  dock,
 }: {
   session: Session
   streaming: boolean
-  footer: React.ReactNode
+  /** 悬浮层：输入框。浮在消息列表上，消息可滚到它下面 */
+  composer: React.ReactNode
+  /** 固定层：底部占位的一行（如「回答由 AI 生成」提示），不悬浮、不盖消息 */
+  dock?: React.ReactNode
 }) => {
   const isMobile = useIsMobile()
   const t = useTranslate()
@@ -54,6 +58,13 @@ export const MessageList = ({
   const stickyRef = useRef(true)
   const scrollTopRef = useRef(0)
   const restoreScrollRef = useRef<{ messageId: string; top: number } | null>(null)
+  // 输入框是悬浮在消息列表之上的（官方 ChatFloatingToolViewV2 的做法），它的高度决定
+  // 三件事：列表底部要留多少空白、按钮浮在多高、渐变遮罩从哪里开始。用 ResizeObserver 实测，
+  // 因为多行输入、状态行显隐、键盘弹出时这个高度都会变。
+  const footerRef = useRef<HTMLDivElement>(null)
+  const dockRef = useRef<HTMLDivElement>(null)
+  const [composerHeight, setComposerHeight] = useState(0)
+  const [dockHeight, setDockHeight] = useState(0)
   // 是否停在底部。离开底部才显示「转至底部」——官方 2.10.1 的显示条件同样是「不在底部」
   // （vr1.java:2020 附近：(正在滚动 || 滚动偏移 > 0) && 滚动比例 > 0）
   const [atBottom, setAtBottom] = useState(true)
@@ -131,6 +142,32 @@ export const MessageList = ({
 
   useEffect(closeSearchPanel, [session.id, lastMessageId])
 
+  useLayoutEffect(() => {
+    const el = footerRef.current
+    if (!el) {
+      return
+    }
+    const measure = () => setComposerHeight(el.offsetHeight)
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    measure()
+    return () => observer.disconnect()
+  }, [])
+
+  // 底部固定行（提示文案）的高度：悬浮层要避开它，否则输入框会压在这行字上
+  useLayoutEffect(() => {
+    const el = dockRef.current
+    if (!el) {
+      setDockHeight(0)
+      return
+    }
+    const measure = () => setDockHeight(el.offsetHeight)
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    measure()
+    return () => observer.disconnect()
+  }, [dock])
+
   // 切会话后一律回到「跟随底部」，避免上一个会话的离开底部状态把按钮残留在新会话里
   useLayoutEffect(() => {
     setAtBottom(true)
@@ -184,9 +221,18 @@ export const MessageList = ({
   const shown = startIndex > 0 ? messages.slice(startIndex) : messages
   return (
     <ScrollToBottomContext.Provider value={scrollToBottom}>
-      {/* stage 不滚动，负责把「转至底部」按钮浮在滚动区右下角；
-          footer（输入框）移到滚动容器外面，桌面/移动两端都由 flex 排在底部 */}
-      <div className={styles.stage}>
+      {/* 官方是「悬浮」结构：消息列表占满整高，输入框浮在它上面（消息可以滚到输入框
+          下方被渐变盖住），「转至底部」按钮也浮在输入框上方。--composer-height 是实测的
+          输入框高度，列表底部留白、按钮高度、遮罩位置都用它算。 */}
+      <div
+        className={styles.stage}
+        style={
+          {
+            '--composer-height': composerHeight + 'px',
+            '--dock-height': dockHeight + 'px',
+          } as React.CSSProperties
+        }
+      >
         {/* 滚动区单独包一层，作为「转至底部」按钮的定位父级：
             否则按钮会相对整个 stage（含输入框）定位，压到发送按钮上 */}
         <div className={styles.scrollArea}>
@@ -260,7 +306,12 @@ export const MessageList = ({
           <IconChevronDownOutline20 />
         </button>
         </div>
-        {footer}
+        <div ref={footerRef} className={styles.footerSlot}>
+          {composer}
+        </div>
+        <div ref={dockRef} className={styles.dockSlot}>
+          {dock}
+        </div>
       </div>
     </ScrollToBottomContext.Provider>
   )

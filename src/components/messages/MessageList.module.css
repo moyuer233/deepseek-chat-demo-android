@@ -9,8 +9,24 @@
   flex-direction: column;
 }
 
-/* 滚动区外层：只罩住消息列表、不含输入框，作为「转至底部」按钮的定位父级。
-   按钮若相对 .stage 定位，bottom 会一路算到输入框底部，正好压住发送按钮。 */
+/* 悬浮输入框的定位槽：不占流，浮在消息列表底部之上。
+   单独包一层是为了量它的真实高度（多行输入 / 状态行 / 键盘弹出都会变）。 */
+.footerSlot {
+  position: absolute;
+  right: 0;
+  /* 避开下面那行固定占位（「回答由 AI 生成」提示）；它高度为 0 时就是贴底 */
+  bottom: var(--dock-height, 0px);
+  left: 0;
+  z-index: 10;
+}
+
+/* 底部固定占位行：不悬浮、不盖消息，键盘弹出时不渲染（高度变 0） */
+.dockSlot {
+  flex-shrink: 0;
+  width: 100%;
+}
+
+/* 滚动区占满整个 stage，消息可以滚到悬浮输入框下面（被输入框的渐变盖住） */
 .scrollArea {
   position: relative;
   flex: 1;
@@ -54,20 +70,19 @@
   width: calc(var(--message-list-max-width) - 2 * var(--message-list-padding-horizontal));
   max-width: calc(100% - 40px);
   margin: 0 auto;
-  padding-bottom: 24px;
+  /* 让最后一条消息能滚到悬浮输入框上方，不被它盖住 */
+  padding-bottom: calc(var(--composer-height, 160px) + 16px);
 }
 
 /* 「转至底部」：照官方 2.10.1 的 ic_chevron_down_outline_20 —— 20dp 图标、34dp 圆钮，
    离开底部才出现（vr1.java:2020 的显示条件是「滚动偏移 > 0」）。 */
 .jumpBottom {
-  /* 官方是 ChatFloatingToolViewV2 里的悬浮按钮（34dp 圆钮 / 20dp 图标），
-     锚在滚动区右下角 —— 与输入框同属 stage 网格，按钮在第 1 行、输入框在第 2 行，
-     因此永远浮在输入框上方且跟着它上下移动 */
-  grid-row: 1;
-  grid-column: 1;
-  align-self: end;
-  justify-self: end;
-  margin: 0 16px 12px 0;
+  /* 官方 ChatFloatingToolViewV2 的悬浮按钮：34dp 圆钮 + 20dp 图标，
+     浮在悬浮输入框正上方（--composer-height 是实测输入框高度），
+     输入框变高或键盘弹出时跟着上移 */
+  position: absolute;
+  right: 16px;
+  bottom: calc(var(--composer-height, 160px) + 12px);
   z-index: 20;
   display: flex;
   align-items: center;
