@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
 import {
@@ -41,6 +41,8 @@ const ESTIMATED_ITEM_HEIGHT = 120
 const OVERSCAN_PX = 600
 /** 首次渲染还不知道视口高度时，先挂最后这么多条（紧接着会滚到底并量出真值） */
 const INITIAL_WINDOW = 12
+/** 少于这么多条就整列表渲染：短会话虚拟化没有收益，反而会在进入会话时抖 */
+const VIRTUAL_THRESHOLD = 40
 
 export const MessageList = ({
   session,
@@ -93,11 +95,33 @@ export const MessageList = ({
   const observerRef = useRef<ResizeObserver | null>(null)
   const anchorRef = useRef<{ id: string; top: number } | null>(null)
   const frameRef = useRef(0)
+  const measureFrameRef = useRef(0)
+  // 每条消息的 ref 回调缓存：每帧新建函数会让 React 先 detach 再 attach，
+  // 造成 observer 反复断开重连，视觉上就是闪
+  const refCache = useRef(new Map<string, (el: HTMLDivElement | null) => void>())
   const [measureVersion, setMeasureVersion] = useState(0)
   const [viewport, setViewport] = useState({ top: 0, height: 0 })
 
+  useEffect(
+    () => () => {
+      if (measureFrameRef.current) {
+        cancelAnimationFrame(measureFrameRef.current)
+        measureFrameRef.current = 0
+      }
+    },
+    []
+  )
+
+  // 测量结果合并到下一帧再提交：ResizeObserver 一次会给出多条，
+  // 每条都 setState 会在进入会话时连着重渲染，看起来就是文字疯狂闪烁。
   const queueMeasure = useCallback(() => {
-    setMeasureVersion((version) => version + 1)
+    if (measureFrameRef.current) {
+      return
+    }
+    measureFrameRef.current = requestAnimationFrame(() => {
+      measureFrameRef.current = 0
+      setMeasureVersion((version) => version + 1)
+    })
   }, [])
 
   /** 记下视口顶部附近的那条消息，高度变化后用它把阅读位置钉住 */
@@ -153,8 +177,12 @@ export const MessageList = ({
     }
   }, [captureAnchor, queueMeasure])
 
-  const setItemRef = useCallback(
-    (id: string) => (el: HTMLDivElement | null) => {
+  const getItemRef = (id: string) => {
+    const cached = refCache.current.get(id)
+    if (cached) {
+      return cached
+    }
+    const callback = (el: HTMLDivElement | null) => {
       const previous = itemElsRef.current.get(id)
       if (previous && previous !== el) {
         observerRef.current?.unobserve(previous)
@@ -164,15 +192,12 @@ export const MessageList = ({
         return
       }
       itemElsRef.current.set(id, el)
+      // observe() 会立刻回调一次当前尺寸，所以这里不用再手动量一遍
       observerRef.current?.observe(el)
-      const height = el.getBoundingClientRect().height
-      if (height > 0 && heightsRef.current.get(id) !== height) {
-        heightsRef.current.set(id, height)
-        queueMeasure()
-      }
-    },
-    [queueMeasure]
-  )
+    }
+    refCache.current.set(id, callback)
+    return callback
+  }
 
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current
@@ -281,7 +306,13 @@ export const MessageList = ({
     } else {
       el.scrollTop = scrollTopRef.current
     }
-    const syncViewport = () => setViewport({ top: el.scrollTop, height: el.clientHeight })
+    // 值没变就不要 setState：滚动时每帧都新建对象会让整棵树重渲染
+    const syncViewport = () =>
+      setViewport((prev) =>
+        prev.top === el.scrollTop && prev.height === el.clientHeight
+          ? prev
+          : { top: el.scrollTop, height: el.clientHeight }
+      )
     syncViewport()
     const onScroll = () => {
       const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICKY_THRESHOLD
@@ -302,9 +333,7 @@ export const MessageList = ({
     }
     el.addEventListener('scroll', onScroll, { passive: true })
     // 键盘弹出 / 窗口尺寸变化时 clientHeight 会变，但不会触发 scroll
-    const resizeObserver = new ResizeObserver(() => {
-      setViewport({ top: el.scrollTop, height: el.clientHeight })
-    })
+    const resizeObserver = new ResizeObserver(syncViewport)
     resizeObserver.observe(el)
     return () => {
       el.removeEventListener('scroll', onScroll)
@@ -351,9 +380,10 @@ export const MessageList = ({
   offsets[messages.length] = offsetY
   const totalHeight = offsetY
 
+  const useVirtual = messages.length > VIRTUAL_THRESHOLD
   let sliceStart = 0
   let sliceEnd = messages.length
-  if (viewport.height > 0) {
+  if (useVirtual && viewport.height > 0) {
     const windowTop = viewport.top - OVERSCAN_PX
     const windowBottom = viewport.top + viewport.height + OVERSCAN_PX
     while (sliceStart < messages.length && offsets[sliceStart + 1] <= windowTop) {
@@ -363,12 +393,35 @@ export const MessageList = ({
     while (sliceEnd < messages.length && offsets[sliceEnd] < windowBottom) {
       sliceEnd += 1
     }
-  } else {
+  } else if (useVirtual) {
     sliceStart = Math.max(0, messages.length - INITIAL_WINDOW)
   }
 
   const lastIndex = messages.length - 1
   const uploadRetryId = getUploadRetryId(messages, streaming)
+  const renderMessage = (message: Message, index: number) =>
+    message.role === 'user' ? (
+      <UserMessage
+        sessionId={session.id}
+        message={message}
+        retryUploadId={uploadRetryId}
+        isFirst={index === 0}
+        isLast={index === lastIndex || index === lastIndex - 1}
+        busy={streaming}
+        versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+        onSelectVersion={selectVersion}
+      />
+    ) : (
+      <AssistantMessage
+        sessionId={session.id}
+        message={message}
+        isLast={index === lastIndex}
+        streaming={streaming && index === lastIndex}
+        busy={streaming}
+        versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+        onSelectVersion={selectVersion}
+      />
+    )
   return (
     <ScrollToBottomContext.Provider value={scrollToBottom}>
       {/* 官方是「悬浮」结构：消息列表占满整高，输入框浮在它上面（消息可以滚到输入框
@@ -389,43 +442,28 @@ export const MessageList = ({
         <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
         <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
           <div ref={contentRef} className={styles.column}>
-            <div className={styles.virtualSpacer} style={{ height: totalHeight }}>
-              {messages.slice(sliceStart, sliceEnd).map((message, offset) => {
-                const index = sliceStart + offset
-                return (
-                  <div
-                    key={message.id}
-                    ref={setItemRef(message.id)}
-                    data-mid={message.id}
-                    className={styles.virtualItem}
-                    style={{ top: offsets[index] }}
-                  >
-                    {message.role === 'user' ? (
-                      <UserMessage
-                        sessionId={session.id}
-                        message={message}
-                        retryUploadId={uploadRetryId}
-                        isFirst={index === 0}
-                        isLast={index === lastIndex || index === lastIndex - 1}
-                        busy={streaming}
-                        versions={versions.get(message.id) ?? EMPTY_VERSIONS}
-                        onSelectVersion={selectVersion}
-                      />
-                    ) : (
-                      <AssistantMessage
-                        sessionId={session.id}
-                        message={message}
-                        isLast={index === lastIndex}
-                        streaming={streaming && index === lastIndex}
-                        busy={streaming}
-                        versions={versions.get(message.id) ?? EMPTY_VERSIONS}
-                        onSelectVersion={selectVersion}
-                      />
-                    )}
-                  </div>
-                )
-              })}
-            </div>
+            {useVirtual ? (
+              <div className={styles.virtualSpacer} style={{ height: totalHeight }}>
+                {messages.slice(sliceStart, sliceEnd).map((message, offset) => {
+                  const index = sliceStart + offset
+                  return (
+                    <div
+                      key={message.id}
+                      ref={getItemRef(message.id)}
+                      data-mid={message.id}
+                      className={styles.virtualItem}
+                      style={{ top: offsets[index] }}
+                    >
+                      {renderMessage(message, index)}
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              messages.map((message, index) => (
+                <Fragment key={message.id}>{renderMessage(message, index)}</Fragment>
+              ))
+            )}
           </div>
         </div>
         </div>
