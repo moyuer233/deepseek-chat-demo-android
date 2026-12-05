@@ -10,6 +10,21 @@ export const IconArrowLeftOutline20 = () => (
   </svg>
 )
 
+/**
+ * 官方设置页返回箭头（DeepSeek 2.10.1 的 drawable/ic_chevron_left_outline_20，res/7p.xml）。
+ * 20×20 视口、描边 1.7、无圆头——路径数据原样搬过来，不要手改。
+ */
+export const IconChevronLeftOutline20 = () => (
+  <svg width={20} height={20} viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path
+      d="M11.62,4.375L7.271,8.728C6.742,9.258 6.477,9.523 6.426,9.844C6.41,9.947 6.41,10.053 6.426,10.156C6.477,10.477 6.742,10.742 7.271,11.272L11.62,15.625"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+    />
+  </svg>
+)
+
 export const IconArrowLeftOutline16 = () => (
   <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path

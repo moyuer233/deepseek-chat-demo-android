@@ -40,7 +40,7 @@ import {
   IconDownloadOutline16,
   IconGlobeLanguageOutline14,
   IconWarningOutline16,
-  IconArrowLeftOutline16,
+  IconChevronLeftOutline20,
 } from '../base/icons.js'
 
 const Shell = ({ children }: { children: React.ReactNode }) => <div className={styles.overlay}>{children}</div>
@@ -238,7 +238,7 @@ export const NativeSettings = ({
   const header = (title: string, onBack: () => void) => (
     <div className={styles.header}>
       <button type="button" className={styles.back} onClick={onBack} aria-label={t('back')}>
-        <IconArrowLeftOutline16 />
+        <IconChevronLeftOutline20 />
       </button>
       <div className={styles.title}>{title}</div>
       <span className={styles.spacer40} />
