@@ -120,8 +120,9 @@ export const useMobileViewport = (enabled: boolean) => {
       if (viewport && viewport.scale !== 1) {
         return
       }
-      // 失焦后直接恢复 CSS 的全高布局，不等 Safari 收键盘后的 resize。
-      if (!document.activeElement?.matches(inputSelector)) {
+      // 失焦后恢复 CSS 的全高布局，不等浏览器收键盘后的 resize；
+      // 但刚失焦那一拍先别动，避免把正在点的按钮挪走。
+      if (!blurPending && !document.activeElement?.matches(inputSelector)) {
         reset()
         return
       }
@@ -145,6 +146,18 @@ export const useMobileViewport = (enabled: boolean) => {
         schedule()
       }
     }
+    // 点输入框里的按钮会让 textarea 先失焦。立刻复位等于把输入框往下挪一屏，
+    // 手指抬起时元素已经换位，click 就落空了。等一拍：真的点到别处才恢复全高。
+    let blurTimer = 0
+    let blurPending = false
+    const onFocusOut = () => {
+      blurPending = true
+      window.clearTimeout(blurTimer)
+      blurTimer = window.setTimeout(() => {
+        blurPending = false
+        scheduleFrame()
+      }, 260)
+    }
 
     update()
     viewport?.addEventListener('resize', schedule)
@@ -152,14 +165,15 @@ export const useMobileViewport = (enabled: boolean) => {
     window.addEventListener('resize', schedule)
     document.addEventListener('focusin', onFocusIn)
     // 等点击和焦点切换完成，避免按钮移动、或切换输入框时短暂恢复全高。
-    document.addEventListener('focusout', scheduleFrame)
+    document.addEventListener('focusout', onFocusOut)
     return () => {
+      window.clearTimeout(blurTimer)
       cancelAnimationFrame(animationFrame)
       viewport?.removeEventListener('resize', schedule)
       viewport?.removeEventListener('scroll', schedule)
       window.removeEventListener('resize', schedule)
       document.removeEventListener('focusin', onFocusIn)
-      document.removeEventListener('focusout', scheduleFrame)
+      document.removeEventListener('focusout', onFocusOut)
       reset()
     }
   }, [enabled])

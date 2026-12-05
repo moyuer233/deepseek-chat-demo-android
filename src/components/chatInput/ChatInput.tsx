@@ -187,6 +187,16 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     <>
     <div
       className={clsx(styles.wrapper, sessionId === null ? styles.home : styles.session, attachMenu && styles.menuOpen)}
+      // 输入法弹出时点这一排按钮：浏览器默认会把焦点从输入框挪到按钮上，于是 textarea 失焦 →
+      // 页面按「失焦」把整块 frame 恢复成全高（输入框往下跳一屏）+ 键盘收起，
+      // 手指按下和抬起落在不同元素上，click 就丢了 —— 表现就是「点一下只把键盘收了」。
+      // 这里把焦点留在输入框里，键盘不收、布局不动，click 正常。
+      onMouseDown={(event) => {
+        const target = event.target as HTMLElement
+        if (!target.closest('textarea, input')) {
+          event.preventDefault()
+        }
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           textareaRef.current?.focus({ preventScroll: true })

@@ -123,6 +123,21 @@ export const MessageList = ({
     })
   }, [])
 
+  /** 量一条消息的真实高度，变了返回 true（0.5px 内抖动忽略，避免反复提交） */
+  const measureItem = useCallback((el: HTMLElement) => {
+    const id = el.dataset.mid
+    if (!id) {
+      return false
+    }
+    const height = el.getBoundingClientRect().height
+    const previous = heightsRef.current.get(id)
+    if (height <= 0 || (previous !== undefined && Math.abs(previous - height) < 0.5)) {
+      return false
+    }
+    heightsRef.current.set(id, height)
+    return true
+  }, [])
+
   /** 记下视口顶部附近的那条消息，高度变化后用它把阅读位置钉住 */
   const captureAnchor = useCallback(() => {
     const scroll = scrollRef.current
@@ -151,14 +166,7 @@ export const MessageList = ({
       }
       let changed = false
       for (const entry of entries) {
-        const el = entry.target as HTMLElement
-        const id = el.dataset.mid
-        if (!id) {
-          continue
-        }
-        const height = el.getBoundingClientRect().height
-        if (height > 0 && heightsRef.current.get(id) !== height) {
-          heightsRef.current.set(id, height)
+        if (measureItem(entry.target as HTMLElement)) {
           changed = true
         }
       }
@@ -174,7 +182,7 @@ export const MessageList = ({
       observer.disconnect()
       observerRef.current = null
     }
-  }, [captureAnchor, queueMeasure])
+  }, [captureAnchor, measureItem, queueMeasure])
 
   const getItemRef = (id: string) => {
     const cached = refCache.current.get(id)
@@ -191,7 +199,12 @@ export const MessageList = ({
         return
       }
       itemElsRef.current.set(id, el)
-      // observe() 会立刻回调一次当前尺寸，所以这里不用再手动量一遍
+      // 新挂载的消息先按估算高度定位，量到真值后整列会顺移——那就是滚动时的闪烁。
+      // 所以在提交阶段同步量一次并立刻提交：React 会在绘制前重排，第一帧就是准的。
+      // observe() 的回调要等这一帧布局算完才来，来不及。
+      if (measureItem(el)) {
+        setMeasureVersion((version) => version + 1)
+      }
       observerRef.current?.observe(el)
     }
     refCache.current.set(id, callback)
