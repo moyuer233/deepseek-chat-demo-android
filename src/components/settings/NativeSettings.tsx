@@ -56,7 +56,14 @@ const UploadIcon = () => (
 const ISLAND_ID = 'settings-import'
 
 /** 移动端原生风格设置页：账户 / 应用 / 语音 / 关于。 */
-export const NativeSettings = ({ onClose }: { onClose: () => void }) => {
+export const NativeSettings = ({
+  onClose,
+  initialPage = 'main',
+}: {
+  onClose: () => void
+  /** 打开时直接停在这一页，之后在页面内自行切换 */
+  initialPage?: 'main' | 'account' | 'data' | 'chat'
+}) => {
   const t = useTranslate()
   const locale = useSettings((s) => s.locale)
   const theme = useSettings((s) => s.themePreference)
@@ -65,7 +72,7 @@ export const NativeSettings = ({ onClose }: { onClose: () => void }) => {
   const autoCollapseThinking = useSettings((s) => s.autoCollapseThinking)
   const model = useSettings((s) => s.model)
   const activeId = useChatStore((state) => state.activeId)
-  const [page, setPage] = useState<'main' | 'account' | 'data' | 'chat'>('main')
+  const [page, setPage] = useState<'main' | 'account' | 'data' | 'chat'>(initialPage)
   const fileRef = useRef<HTMLInputElement>(null)
   const [chatImportBusy, setChatImportBusy] = useState(false)
   const [pendingPreflight, setPendingPreflight] = useState<ImportPreflight | null>(null)

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { currencySymbol, fetchBalance, type Balance } from '../../services/deepseek/balance.js'
+import { openSettings } from '../settings/settingsDialogState.js'
 import styles from './BalanceBadge.module.css'
 
 /** 会话头部余额：一个状态点 + 金额（赠送部分单独上色）。 */
@@ -54,12 +55,21 @@ export const BalanceBadge = () => {
     }
   }, [])
 
+  // 点余额直接进「账户」页，省掉再点一次设置
+  const goAccount = () => openSettings('account', 'account')
+
   if (!balance) {
     return failed ? (
-      <div className={styles.balance} title={t('balanceFailed')}>
+      <button
+        type="button"
+        className={styles.balance}
+        title={t('balanceFailed')}
+        aria-label={t('accountTab')}
+        onClick={goAccount}
+      >
         <span className={styles.dotError} />
         <span className={styles.value}>—</span>
-      </div>
+      </button>
     ) : null
   }
 
@@ -67,13 +77,19 @@ export const BalanceBadge = () => {
   const healthy = !failed && balance.available && balance.total > 0.005
   const symbol = currencySymbol(balance.currency)
   return (
-    <div className={styles.balance} title={t('balanceTooltip')}>
+    <button
+      type="button"
+      className={styles.balance}
+      title={t('balanceTooltip')}
+      aria-label={t('accountTab')}
+      onClick={goAccount}
+    >
       <span className={healthy ? styles.dotOk : styles.dotError} />
       <span className={styles.label}>{t('balanceLabel')}</span>
       <span className={styles.value}>{symbol}{balance.total.toFixed(2)}</span>
       {balance.granted > 0 ? (
         <span className={styles.bonus}>({t('balanceBonus')} {symbol}{balance.granted.toFixed(2)})</span>
       ) : null}
-    </div>
+    </button>
   )
 }

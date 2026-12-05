@@ -6,11 +6,23 @@
   height: 32px;
   padding: 0 6px;
   margin-left: auto;
+  /* 它是一个按钮（点进账户页），清掉浏览器默认外观 */
+  appearance: none;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   font-size: 12px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
+}
+
+.balance:active {
+  background: var(--dsw-alias-bg-mute, rgb(0 0 0 / 6%));
 }
 
 .dotOk,

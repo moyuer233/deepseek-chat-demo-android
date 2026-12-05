@@ -5,14 +5,19 @@ import { showToast } from '../base/toastState.js'
 /** 设置弹窗的分组：通用设置 / 数据管理 / 账户 */
 export type SettingsSection = 'general' | 'data' | 'account'
 
-/** 设置弹窗：侧边栏底部、没有 API Key 时的操作与 401 提示都可以打开；section 为打开时选中的分组 */
+/** 移动端设置页的分页：主列表 / 账户 / 数据 / 对话 */
+export type SettingsPage = 'main' | 'account' | 'data' | 'chat'
+
+/** 设置弹窗：侧边栏底部、没有 API Key 时的操作与 401 提示都可以打开；
+ *  section 为桌面弹窗打开时选中的分组，page 为移动端原生设置页打开时停在哪一页。 */
 export const useSettingsDialog = create(() => ({
   open: false,
   section: 'general' as SettingsSection,
+  page: 'main' as SettingsPage,
 }))
 
-export const openSettings = (section: SettingsSection) =>
-  useSettingsDialog.setState({ open: true, section })
+export const openSettings = (section: SettingsSection, page: SettingsPage = 'main') =>
+  useSettingsDialog.setState({ open: true, section, page })
 
 export const closeSettings = () => useSettingsDialog.setState({ open: false })
 

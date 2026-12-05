@@ -84,7 +84,7 @@ const SettingsContent = () => {
   const replacingHistory = useChatStore((state) => state.importingHistory)
   const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
   if (isMobile) {
-    return <NativeSettings onClose={closeSettings} />
+    return <NativeSettings onClose={closeSettings} initialPage={useSettingsDialog.getState().page} />
   }
   return (
     <>
