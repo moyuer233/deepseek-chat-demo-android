@@ -198,6 +198,11 @@ export const MessageList = ({
       if (!el) {
         return
       }
+      // 上翻时新挂载的消息都在视口上方：量准它们的高度会改变整列长度，
+      // 不先钉住锚点就会看到内容整体窜动，甚至一下窜到会话顶部。
+      if (!anchorRef.current) {
+        anchorRef.current = captureAnchor()
+      }
       itemElsRef.current.set(id, el)
       // 新挂载的消息先按估算高度定位，量到真值后整列会顺移——那就是滚动时的闪烁。
       // 所以在提交阶段同步量一次并立刻提交：React 会在绘制前重排，第一帧就是准的。

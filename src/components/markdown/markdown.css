@@ -394,7 +394,7 @@
 /* 逐字淡入：官方 StreamingTextFade 只让新到的字符做 alpha 0→1。
    段落上已经没有被父层绘制的高光，所以这里直接用 opacity 就真的会淡。 */
 .ds-markdown .sf-char {
-  animation: streamCharIn 220ms ease-out both;
+  animation: streamCharIn 360ms ease-out both;
 }
 
 @keyframes streamCharIn {

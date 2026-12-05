@@ -90,8 +90,7 @@ const Table = memo(function Table({ node }: { node: TableNode }) {
 // 逐字淡入：官方 StreamingTextFade 只让「新到的字符」做 alpha 0→1。
 // 这里用绝对字符下标当 React key——老字符 key 不变，动画不会重播；
 // 新字符是新 key，挂载即播一次，效果等同于官方。
-const FADE_TAIL = 24
-const FADE_STEP_MS = 12
+const FADE_TAIL = 48
 
 function phrasingLength(nodes: PhrasingContent[]): number {
   let n = 0
@@ -222,11 +221,9 @@ const TextContent = memo(function TextContent({
   let offset = 0
   for (const ch of text.slice(cut)) {
     spans.push(
-      <span
-        key={start + cut + offset}
-        className="sf-char"
-        style={{ animationDuration: '220ms', animationDelay: offset * FADE_STEP_MS + 'ms' }}
-      >
+      // 不加人为延迟：官方是每个字「挂载即开始淡入」，错峰由到达时间自然形成；
+      // 人为 stagger 在快模型下会让尾巴一直追不上正文。
+      <span key={start + cut + offset} className="sf-char">
         {ch}
       </span>
     )
