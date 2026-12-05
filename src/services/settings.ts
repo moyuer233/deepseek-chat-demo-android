@@ -26,6 +26,8 @@ type Settings = {
   compactThresholdTokens: number
   /** 充值辅助：出码后自动存相册并拉起支付 App（默认开启） */
   topupAssist: boolean
+  /** 自动折叠思考过程：思考区默认收起，只留标题行（默认开启） */
+  autoCollapseThinking: boolean
 }
 
 const KEYS = {
@@ -41,6 +43,7 @@ const KEYS = {
   autoCompact: 'chat-demo:auto-compact',
   compactThreshold: 'chat-demo:compact-threshold',
   topupAssist: 'chat-demo:topup-assist',
+  autoCollapseThinking: 'chat-demo:auto-collapse-thinking',
 } as const
 
 const read = (key: string) => {
@@ -114,6 +117,7 @@ export const useSettings = create<Settings>(() => ({
   autoCompact: read(KEYS.autoCompact) !== 'false',
   compactThresholdTokens: Number(read(KEYS.compactThreshold)) || DEFAULT_THRESHOLD_TOKENS,
   topupAssist: read(KEYS.topupAssist) !== 'false',
+  autoCollapseThinking: read(KEYS.autoCollapseThinking) !== 'false',
 }))
 
 export const setLocale = (locale: Locale) => {
@@ -159,6 +163,11 @@ export const setSearch = (search: boolean) => {
 export const setSiderCollapsed = (siderCollapsed: boolean) => {
   write(KEYS.siderCollapsed, String(siderCollapsed))
   useSettings.setState({ siderCollapsed })
+}
+
+export const setAutoCollapseThinking = (autoCollapseThinking: boolean) => {
+  write(KEYS.autoCollapseThinking, String(autoCollapseThinking))
+  useSettings.setState({ autoCollapseThinking })
 }
 
 export const setAutoCompact = (autoCompact: boolean) => {

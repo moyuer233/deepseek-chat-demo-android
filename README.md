@@ -60,7 +60,7 @@ Every chat feature the official app has — DeepThink, web search, attachments, 
 
 ### 📦 Install
 
-Download the APK from [Releases](https://github.com/moyuer233/deepseek-chat-demo-android/releases) — current **1.1.4**, versionCode 10, about 2.9 MB, self-signed, Android 7.0+. Then either paste your own API key or authorize with a DeepSeek Platform account (no key needed).
+Download the APK from [Releases](https://github.com/moyuer233/deepseek-chat-demo-android/releases) — current **1.1.6**, versionCode 12, about 2.9 MB, self-signed, Android 7.0+. Then either paste your own API key or authorize with a DeepSeek Platform account (no key needed).
 
 ### 🛠️ Build from source
 

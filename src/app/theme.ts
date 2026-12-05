@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { nativeShell } from '../services/deepseek/shell.js'
 import { useSettings, type ThemePreference } from '../services/settings.js'
 
 export type Theme = 'light' | 'dark'
@@ -41,6 +42,9 @@ const applyTheme = (theme: Theme) => {
     body.removeAttribute('data-ds-dark-theme')
   }
   document.documentElement.style.colorScheme = theme
+  // 系统栏外观不在网页控制范围内：WebView 里切换深浅色时，状态栏/导航栏的图标颜色
+  // 仍由原生按系统主题决定，深色模式下会出现白底黑字。显式把生效主题告诉原生。
+  nativeShell()?.setThemeMode?.(theme === 'dark' ? 2 : 1)
   // 首次背景色同步在样式表加载完成后执行，适配 WebKit 的 defer 脚本执行顺序。
   if (document.readyState === 'complete') {
     syncPageBackground()

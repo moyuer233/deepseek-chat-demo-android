@@ -33,6 +33,7 @@ import { Markdown } from '../markdown/Markdown.js'
 import { SiteThumbnails } from '../search/SiteLogo.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
 import { nativeShell } from '../../services/deepseek/shell.js'
+import { useSettings } from '../../services/settings.js'
 import styles from './ReplyArea.module.css'
 import './thinking.markdown.css'
 
@@ -66,7 +67,9 @@ export const ReplyArea = memo(function ReplyArea({
   hasResponse: boolean
 }) {
   useTranslate()
-  const [open, setOpen] = useState(true)
+  // 「自动折叠思考过程」开启时默认收起，只留标题行；用户点标题仍可临时展开。
+  const autoCollapse = useSettings((state) => state.autoCollapseThinking)
+  const [open, setOpen] = useState(!autoCollapse)
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
   if (view.steps.length === 0 && !(message.thinking && streaming)) {

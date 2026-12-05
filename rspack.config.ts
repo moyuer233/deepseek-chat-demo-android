@@ -7,9 +7,21 @@ import { rspack, type Configuration } from '@rspack/core'
 const dev = process.env.NODE_ENV !== 'production'
 const targets = ['chrome >= 105', 'edge >= 105', 'safari >= 16', 'firefox >= 110']
 const root = path.dirname(fileURLToPath(import.meta.url))
-const { version } = JSON.parse(
-  readFileSync(new URL('./package.json', import.meta.url), 'utf8')
-) as { version: string }
+// 版本号唯一真相是 Android 的 build.gradle.kts（Release 打的就是它），
+// 避免关于页显示 package.json 里忘记同步的旧版本。
+const version = (() => {
+  const gradle = path.resolve(root, 'native-app/app/build.gradle.kts')
+  try {
+    const match = /versionName\s*=\s*"([^"]+)"/.exec(readFileSync(gradle, 'utf8'))
+    if (match) {
+      return match[1]
+    }
+  } catch {
+    // 没有安卓工程时退回 package.json
+  }
+  return (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string })
+    .version
+})()
 
 const cssLoader = {
   loader: 'builtin:lightningcss-loader',

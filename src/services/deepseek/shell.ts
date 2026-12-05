@@ -18,6 +18,8 @@ export type NativeShell = {
   openAccessibilitySettings?(): void
   openPlatformPage?(url: string): void
   setAppLocale?(locale: string): void
+  /** 0 跟随系统、1 浅色、2 深色。原生据此决定状态栏/导航栏图标深浅。 */
+  setThemeMode?(mode: number): void
   isScanAssistEnabled?(): boolean
   clearToken?(): void
 }

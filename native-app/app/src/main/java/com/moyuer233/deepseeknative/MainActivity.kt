@@ -22,6 +22,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
 import com.moyuer233.deepseeknative.data.ChatExport
 import com.moyuer233.deepseeknative.data.DshAuth
@@ -31,6 +33,7 @@ import com.moyuer233.deepseeknative.ui.OAuthActivity
 import com.moyuer233.deepseeknative.ui.OnboardingScreen
 import com.moyuer233.deepseeknative.ui.TopUpActivity
 import com.moyuer233.deepseeknative.ui.theme.DeepSeekTheme
+import com.moyuer233.deepseeknative.ui.theme.ThemeState
 import org.json.JSONObject
 
 /** 只保留 chat-demo WebView 壳与必要原生桥（登录授权/导入导出/充值/相机/麦克风）。 */
@@ -76,6 +79,12 @@ class MainActivity : ComponentActivity() {
             return
         }
         showChatDemo()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 部分 ROM 在回到前台时会重置系统栏外观，这里按当前主题再刷一次
+        applySystemBarAppearance()
     }
 
     private fun registerLaunchers() {
@@ -340,6 +349,29 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    /**
+     * 按当前实际生效的深浅色刷新系统栏图标。
+     *
+     * 深色模式必须用浅色图标（isAppearanceLight* = false），否则状态栏上的时间/电量
+     * 会是黑字压在深色背景上。Web 端主题独立于系统，所以只能由 Web 显式告知。
+     */
+    private fun applySystemBarAppearance() {
+        val dark = when (ThemeState.mode) {
+            1 -> false
+            2 -> true
+            else -> (resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+        // 边到边绘制下系统栏透明，图标颜色由上面的 appearance 决定；
+        // 这里再显式设一次透明，避免某些 ROM 在深浅色切换后回填默认色。
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+    }
+
     private companion object {
         /** 导出临时文件最长保留 6 小时。 */
         const val EXPORT_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1000L
@@ -436,6 +468,19 @@ class MainActivity : ComponentActivity() {
                     Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
+            }
+        }
+
+        /**
+         * Web 侧主题切换后同步系统栏外观。
+         * 网页的深浅色是 Web 自己的设置，不跟随系统，所以原生必须被显式告知，
+         * 否则深色模式下状态栏仍是「白底黑字」（或反过来）。
+         */
+        @JavascriptInterface
+        fun setThemeMode(mode: Int) {
+            runOnUiThread {
+                ThemeState.mode = mode
+                applySystemBarAppearance()
             }
         }
 

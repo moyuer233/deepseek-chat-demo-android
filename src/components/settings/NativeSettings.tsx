@@ -12,7 +12,7 @@ import {
 import { applyImport, BackupError, clearHistory, discardImport, exportHistory, exportHistoryToFile, prepareImport, type ImportMode, type ImportPreflight } from '../../services/chat/backup.js'
 import { getSession, useChatStore } from '../../services/chat/store.js'
 import { DshIcon } from '../chatInput/StatusIcons.js'
-import { contextPressure, formatTokens, sessionUsage, totalUsage } from '../../services/chat/usage.js'
+import { contextPressure, formatTokens, sessionUsage } from '../../services/chat/usage.js'
 import { shareBlob } from '../../services/deepseek/share.js'
 import { AccountPane } from './AccountPane.js'
 import { SettingsRow as Row } from './SettingsRow.js'
@@ -242,7 +242,6 @@ export const NativeSettings = ({ onClose }: { onClose: () => void }) => {
   if (page === 'chat') {
     const session = activeId ? (getSession(activeId) ?? null) : null
     const usage = session ? sessionUsage(session) : null
-    const total = totalUsage()
     const pressure = contextPressure(session)
     const row = (glyph: 'checklist-outline' | 'data-outline' | 'layers-outline' | 'paper-plane-outline' | 'context-injection-outline', title: string, value: string) => (
       <Row icon={<DshIcon name={glyph} size={16} />} title={title} value={value} />
@@ -277,14 +276,16 @@ export const NativeSettings = ({ onClose }: { onClose: () => void }) => {
             ) : (
               <Row icon={<IconDataOutline16 />} title={t('usageRequests')} value="0" />
             )}
-            {row('context-injection-outline', t('usageContext'), formatTokens(pressure.tokens) + ' / ' + formatTokens(pressure.window))}
-          </div>
-          <div className={styles.section}>{t('usageTotal')}</div>
-          <div className={styles.card}>
-            {row('checklist-outline', t('usageRequests'), String(total.requests))}
-            {row('data-outline', t('usageInput'), formatTokens(total.input + total.cacheWrite))}
-            {row('layers-outline', t('usageCacheRead'), formatTokens(total.cacheRead))}
-            {row('paper-plane-outline', t('usageOutput'), formatTokens(total.output))}
+            {row(
+              'context-injection-outline',
+              t('usageContext'),
+              formatTokens(pressure.tokens) +
+                ' / ' +
+                formatTokens(pressure.window) +
+                ' (' +
+                Math.round(pressure.ratio * 100) +
+                '%)'
+            )}
           </div>
         </div>
       </Shell>

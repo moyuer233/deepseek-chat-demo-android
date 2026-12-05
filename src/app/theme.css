@@ -231,19 +231,19 @@ body {
 
   --dsw-font-markdown-h3: 700 20px/30px var(--dsw-font-family);
 
-  --dsw-font-markdown-h4: 600 15px/26px var(--dsw-font-family);
+  --dsw-font-markdown-h4: 600 17px/26px var(--dsw-font-family);
 
-  --dsw-font-markdown-base: 15px/26px var(--dsw-font-family);
+  --dsw-font-markdown-base: 17px/26px var(--dsw-font-family);
 
-  --dsw-font-markdown-base-strong: 600 15px/26px var(--dsw-font-family);
+  --dsw-font-markdown-base-strong: 600 17px/26px var(--dsw-font-family);
 
   --dsw-font-markdown-table: 14px/24px var(--dsw-font-family);
 
   --dsw-font-markdown-table-head: 500 14px/24px var(--dsw-font-family);
 
-  --dsw-font-markdown-small: 14px/24px var(--dsw-font-family);
+  --dsw-font-markdown-small: 15px/24px var(--dsw-font-family);
 
-  --dsw-font-markdown-small-strong: 600 14px/24px var(--dsw-font-family);
+  --dsw-font-markdown-small-strong: 600 15px/24px var(--dsw-font-family);
 
   --dsw-font-markdown-code: 14px/22px var(--ds-font-family-code);
 

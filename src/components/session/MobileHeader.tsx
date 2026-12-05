@@ -52,7 +52,8 @@ export const MobileHeader = ({ title }: { title?: string }) => {
               tone="primary"
               aria-label={t('compactNow')}
               icon={
-                <svg width="20" height="20" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                // viewBox 36 渲染到 20px，strokeWidth 按 36/20 放大才与相邻实心图标的笔画等粗
+                <svg width="20" height="20" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M7 9.5h22" />
                   <path d="M12 16.5 18 22.5l6-6" />
                   <path d="M13 27.5h10" />
