@@ -5,6 +5,7 @@ import {
   setAutoCollapseThinking,
   setVirtualScroll,
   setAutoCompact,
+  setCompactThresholdTokens,
   setLocale,
   setModel,
   setThemePreference,
@@ -57,6 +58,14 @@ const UploadIcon = () => (
 const ISLAND_ID = 'settings-import'
 
 /** 移动端原生风格设置页：账户 / 应用 / 语音 / 关于。 */
+/**
+ * 自动压缩阈值的可调范围：64K ~ 1M token，步进 16K。
+ * 上限取上下文窗口（1M），下限保证压缩后还能留下有意义的对话内容。
+ */
+const COMPACT_THRESHOLD_MIN = 64 * 1024
+const COMPACT_THRESHOLD_MAX = 1024 * 1024
+const COMPACT_THRESHOLD_STEP = 16 * 1024
+
 export const NativeSettings = ({
   onClose,
   initialPage = 'main',
@@ -70,6 +79,7 @@ export const NativeSettings = ({
   const theme = useSettings((s) => s.themePreference)
   const voice = useSettings((s) => s.ttsVoice)
   const autoCompact = useSettings((s) => s.autoCompact)
+  const compactThresholdTokens = useSettings((s) => s.compactThresholdTokens)
   const autoCollapseThinking = useSettings((s) => s.autoCollapseThinking)
   const virtualScroll = useSettings((s) => s.virtualScroll)
   const model = useSettings((s) => s.model)
@@ -261,6 +271,10 @@ export const NativeSettings = ({
     const session = activeId ? (getSession(activeId) ?? null) : null
     const usage = session ? sessionUsage(session) : null
     const pressure = contextPressure(session)
+    const compactThreshold = Math.min(
+      COMPACT_THRESHOLD_MAX,
+      Math.max(COMPACT_THRESHOLD_MIN, compactThresholdTokens)
+    )
     const row = (glyph: 'checklist-outline' | 'data-outline' | 'layers-outline' | 'paper-plane-outline' | 'context-injection-outline', title: string, value: string) => (
       <Row icon={<DshIcon name={glyph} size={16} />} title={title} value={value} />
     )
@@ -281,6 +295,23 @@ export const NativeSettings = ({
               value={autoCompact ? t('enabled') : t('disabled')}
               onClick={() => setAutoCompact(!autoCompact)}
             />
+            <div className={styles.sliderRow}>
+              <div className={styles.sliderHead}>
+                <span className={styles.rowTitle}>{t('compactThreshold')}</span>
+                <span className={styles.rowValue}>{formatTokens(compactThresholdTokens)}</span>
+              </div>
+              <input
+                type="range"
+                className={styles.slider}
+                min={COMPACT_THRESHOLD_MIN}
+                max={COMPACT_THRESHOLD_MAX}
+                step={COMPACT_THRESHOLD_STEP}
+                value={compactThreshold}
+                disabled={!autoCompact}
+                aria-label={t('compactThreshold')}
+                onChange={(event) => setCompactThresholdTokens(Number(event.target.value))}
+              />
+            </div>
           </div>
           <div className={styles.section}>{t('usageSession')}</div>
           <div className={styles.card}>

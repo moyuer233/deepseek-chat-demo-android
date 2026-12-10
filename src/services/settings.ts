@@ -117,7 +117,7 @@ export const useSettings = create<Settings>(() => ({
   search: read(KEYS.search) === 'true',
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
   model: read(KEYS.model) === 'deepseek-v4-pro' ? 'deepseek-v4-pro' : 'deepseek-flash',
-  autoCompact: read(KEYS.autoCompact) !== 'false',
+  autoCompact: read(KEYS.autoCompact) === 'true',
   compactThresholdTokens: Number(read(KEYS.compactThreshold)) || DEFAULT_THRESHOLD_TOKENS,
   topupAssist: read(KEYS.topupAssist) !== 'false',
   autoCollapseThinking: read(KEYS.autoCollapseThinking) !== 'false',

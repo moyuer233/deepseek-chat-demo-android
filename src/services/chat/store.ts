@@ -1104,10 +1104,6 @@ const reuploadInvalidatedFiles = (sessionId: string, request: Request, error: un
   return true
 }
 
-/** 手动压缩入口（头部按钮）；内部注入会话读写能力 */
-export const runManualCompaction = (sessionId: string, force = true) =>
-  compactSession({ getSession, updateCompaction }, sessionId, force)
-
 /** 保存上下文摘要（由 compaction 服务调用；单独导出避免循环依赖） */
 export const updateCompaction = (
   sessionId: string,
