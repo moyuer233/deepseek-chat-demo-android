@@ -176,27 +176,107 @@
   outline-offset: 2px;
 }
 
-/* 长会话只渲染最近一页，更早的消息从这里展开 */
-.loadEarlier {
-  display: block;
-  width: 100%;
-  margin: 8px 0 16px;
-  padding: 10px 12px;
+/* 已移出上下文的消息：内容变淡，下面留一行可恢复的提示 */
+.excluded {
+  position: relative;
+}
+
+.excludedBody {
+  opacity: 0.45;
+}
+
+/* 主会话里的折叠块：已删除 / 已压缩各一块，展开后原文在上、摘要在下 */
+.block {
+  margin: 4px 0 12px;
+  padding: 8px 10px;
   border: var(--dsh-hairline-width, 1px) solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
+  border-radius: 14px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.blockHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: none;
   background: transparent;
-  color: var(--dsw-alias-label-secondary);
+  color: inherit;
   font: inherit;
-  font-size: 13px;
+  text-align: left;
   cursor: pointer;
-  transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 
-.loadEarlier:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+.blockText {
+  flex: 1;
+  min-width: 0;
 }
 
-.loadEarlier:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: 2px;
+.blockTitle {
+  display: block;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.blockHint {
+  display: block;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.blockChevron {
+  display: flex;
+  color: var(--dsw-alias-label-tertiary);
+  transition: transform 160ms var(--ds-ease-in-out);
+}
+
+.blockChevronOpen {
+  transform: rotate(180deg);
+}
+
+.blockBody {
+  margin-top: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
+
+.blockMessage {
+  opacity: 0.6;
+}
+
+.blockSummary {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.blockSummaryTitle {
+  margin-bottom: 4px;
+  color: var(--dsw-alias-brand-primary);
+  font-size: 12px;
+}
+
+.blockSummaryText {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.blockAction {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dsw-alias-brand-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }

@@ -13,6 +13,9 @@ import {
 import { useSettings } from '../settings.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
 import { compactSession, maybeCompact } from './compaction.js'
+import { wouldOverflowContext } from './contextBudget.js'
+import { showToast } from '../../components/base/toastState.js'
+import type { ContextOverrides } from './contextBudget.js'
 import * as db from './db.js'
 import { recordSessionUsage, removeSessionUsage } from './usageTotals.js'
 import {
@@ -33,6 +36,7 @@ import {
 import {
   toSessionSummary,
   type AssistantMessage,
+  type ContextCompression,
   type FileAttachment,
   type Message,
   type Session,
@@ -521,6 +525,13 @@ export const duplicateSession = async (id: string, title: string): Promise<strin
     compaction: source.compaction
       ? { ...source.compaction, throughId: idMap.get(source.compaction.throughId) ?? source.compaction.throughId }
       : undefined,
+    excludedMessageIds: source.excludedMessageIds?.map((id) => idMap.get(id) ?? id),
+    contextCompressions: source.contextCompressions?.map((block) => ({
+      ...block,
+      id: createId(),
+      fromId: idMap.get(block.fromId) ?? block.fromId,
+      throughId: idMap.get(block.throughId) ?? block.throughId,
+    })),
   }
   touchSession(session.id)
   set((state) => ({
@@ -718,6 +729,11 @@ export const sendMessage = (targetSessionId: string | null) => {
   }
   const current = getSession(sessionId)
   if (!current) {
+    return false
+  }
+  // 发送前先估算：超窗就让用户先去上下文管理里腾地方，不自动压缩、也不白丢一轮提问
+  if (wouldOverflowContext(current, undefined, Math.ceil(text.length / 2))) {
+    showToast({ type: 'error', key: 'contextSendOverflow' })
     return false
   }
   const history = getVisibleMessages(current)
@@ -1104,6 +1120,109 @@ const reuploadInvalidatedFiles = (sessionId: string, request: Request, error: un
   return true
 }
 
+/**
+ * 恢复会让上下文超过窗口时直接拒绝：
+ * 与其让用户恢复完、发送时才失败一轮，不如当场拦住并说明原因。
+ */
+const canFitRestored = (session: Session, overrides: ContextOverrides): boolean => {
+  if (!wouldOverflowContext(session, overrides)) {
+    return true
+  }
+  showToast({ type: 'error', key: 'contextRestoreOverflow' })
+  return false
+}
+
+/** 从被移出集合里去掉这些 id，返回下一次的集合 */
+const withoutIds = (source: readonly string[] | undefined, ids: readonly string[]): string[] => {
+  const drop = new Set(ids)
+  return (source ?? []).filter((id) => !drop.has(id))
+}
+
+/**
+ * 把消息移出/放回上下文：本地记录与界面都保留，只是之后发给模型的请求不再包含它们。
+ * 请求侧按「提问 + 回答」成组过滤，因此传这一组里的任意一条都能生效。
+ * 放回时若会超出上下文窗口则拒绝并提示，返回是否真的改了。
+ */
+export const setMessagesExcluded = (sessionId: string, messageIds: string[], excluded: boolean): boolean => {
+  if (messageIds.length === 0) {
+    return false
+  }
+  const session = getSession(sessionId)
+  if (!session) {
+    return false
+  }
+  if (!excluded && !canFitRestored(session, { excluded: withoutIds(session.excludedMessageIds, messageIds) })) {
+    return false
+  }
+  updateSession(sessionId, (current) => {
+    const next = new Set(current.excludedMessageIds ?? [])
+    for (const id of messageIds) {
+      if (excluded) {
+        next.add(id)
+      } else {
+        next.delete(id)
+      }
+    }
+    return { ...current, excludedMessageIds: next.size > 0 ? [...next] : undefined }
+  })
+  persist(sessionId)
+  return true
+}
+
+/** 批量恢复：选中的被移出消息放回上下文，选中的压缩块解开还原原文（一并做超窗校验） */
+export const restoreContext = (sessionId: string, messageIds: readonly string[]): boolean => {
+  const session = getSession(sessionId)
+  if (!session || messageIds.length === 0) {
+    return false
+  }
+  const drop = new Set(messageIds)
+  const excluded = withoutIds(session.excludedMessageIds, messageIds)
+  // 选中的消息落在哪个压缩块里，就整块解开（块是「起点→终点」的整段，不能只放回一半）
+  const visible = getVisibleMessages(session)
+  const indexOf = new Map(visible.map((message, index) => [message.id, index]))
+  const compressions = (session.contextCompressions ?? []).filter((block) => {
+    const start = indexOf.get(block.fromId)
+    const end = indexOf.get(block.throughId)
+    if (start === undefined || end === undefined || end < start) {
+      return true
+    }
+    for (let index = start; index <= end; index += 1) {
+      if (drop.has(visible[index].id)) {
+        return false
+      }
+    }
+    return true
+  })
+  if (!canFitRestored(session, { excluded, compressions })) {
+    return false
+  }
+  updateSession(sessionId, (current) => ({
+    ...current,
+    excludedMessageIds: excluded.length > 0 ? excluded : undefined,
+    contextCompressions: compressions.length > 0 ? compressions : undefined,
+  }))
+  persist(sessionId)
+  return true
+}
+
+/** 一次性把所有被移出、被压缩的内容都恢复 */
+export const restoreExcludedContext = (sessionId: string): boolean => {
+  const session = getSession(sessionId)
+  if (!session) {
+    return false
+  }
+  if (!canFitRestored(session, { excluded: [], compressions: [] })) {
+    return false
+  }
+  updateSession(sessionId, (current) =>
+    current.excludedMessageIds?.length || current.contextCompressions?.length
+      ? { ...current, excludedMessageIds: undefined, contextCompressions: undefined }
+      : current
+  )
+  persist(sessionId)
+  return true
+}
+
 /** 保存上下文摘要（由 compaction 服务调用；单独导出避免循环依赖） */
 export const updateCompaction = (
   sessionId: string,
@@ -1111,6 +1230,33 @@ export const updateCompaction = (
 ) => {
   updateSession(sessionId, (session) => ({ ...session, compaction }))
   persist(sessionId)
+}
+
+/** 保存手动压缩块（由 compaction 服务的 compressMessages 调用） */
+export const updateContextCompressions = (sessionId: string, compressions: ContextCompression[]) => {
+  updateSession(sessionId, (session) => ({
+    ...session,
+    contextCompressions: compressions.length > 0 ? compressions : undefined,
+  }))
+  persist(sessionId)
+}
+
+/** 撤销一个压缩块：块内原文重新进入上下文，摘要作废；会超出窗口时拒绝 */
+export const removeContextCompression = (sessionId: string, compressionId: string): boolean => {
+  const session = getSession(sessionId)
+  if (!session) {
+    return false
+  }
+  const next = (session.contextCompressions ?? []).filter((block) => block.id !== compressionId)
+  if (!canFitRestored(session, { compressions: next })) {
+    return false
+  }
+  updateSession(sessionId, (current) => ({
+    ...current,
+    contextCompressions: next.length > 0 ? next : undefined,
+  }))
+  persist(sessionId)
+  return true
 }
 
 /** 重传前的退避等待；停止生成时立即返回，由调用方按已停止收尾 */
@@ -1171,13 +1317,16 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         reply = { ...reply, latestReminder }
         updateReply(sessionId, reply)
         persist(sessionId)
+        const sessionNow = getSession(sessionId)
         const messages = toRequestMessages(
           prepared.history,
           prepared.question,
           prepared.prefix,
           initial.thinking ?? false,
           latestReminder,
-          getSession(sessionId)?.compaction
+          sessionNow?.compaction,
+          sessionNow?.excludedMessageIds,
+          sessionNow?.contextCompressions
         )
         const events = streamMessage(
           useSettings.getState().apiKey ?? '',
@@ -1226,7 +1375,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           },
         }
         // 回合结束后按阈值压缩旧上下文
-        void maybeCompact({ getSession, updateCompaction }, sessionId)
+        void maybeCompact({ getSession, updateCompaction, updateContextCompressions }, sessionId)
         break
       } catch (error) {
         if (controller.signal.aborted) {
@@ -1252,7 +1401,11 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           /context|too long|maximum/i.test(error.message) &&
           !/rate.?limit|too many requests|qps/i.test(error.message)
         ) {
-          const result = await compactSession({ getSession, updateCompaction }, sessionId, true)
+          const result = await compactSession(
+            { getSession, updateCompaction, updateContextCompressions },
+            sessionId,
+            true
+          )
           reply = settleReply(reply, 'error', Date.now(), {
             kind: error.kind,
             message: error.message,

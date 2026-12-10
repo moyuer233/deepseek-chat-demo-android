@@ -8,6 +8,7 @@ import type {
 } from '../api/types.js'
 import type {
   AssistantMessage,
+  ContextCompression,
   FileAttachment,
   Message,
   ReplyBlock,
@@ -306,9 +307,23 @@ export const toRequestMessages = (
   prefix?: AssistantMessage,
   thinking = prefix?.thinking ?? false,
   latestReminder?: string,
-  compaction?: { summary: string; throughId: string }
+  compaction?: { summary: string; throughId: string },
+  excluded?: readonly string[],
+  compressions?: readonly ContextCompression[]
 ): MessageParam[] => {
   const messages: MessageParam[] = []
+  // 被用户移出上下文的消息不进请求；提问或回答任一被移出，整组都不发
+  const excludedIds = excluded && excluded.length > 0 ? new Set(excluded) : undefined
+  // 手动压缩块：块内消息不再发送，改由块起点的一句摘要代替
+  const compressionBlocks = (compressions ?? [])
+    .map((block) => ({
+      block,
+      start: history.findIndex((message) => message.id === block.fromId),
+      end: history.findIndex((message) => message.id === block.throughId),
+      emitted: false,
+    }))
+    .filter((item) => item.start >= 0 && item.end >= item.start)
+    .sort((a, b) => a.start - b.start)
   let previousReminder: string | undefined
   const appendReminder = (reminder: string | undefined) => {
     // 仅在当前分支首次出现或内容变化时插入快照；缺少快照的消息保持原有内容。
@@ -326,7 +341,26 @@ export const toRequestMessages = (
   }
   const historyIndex = new Map(history.map((message, index) => [message.id, index]))
   for (const [user, reply] of getContextRounds(history)) {
-    if (cutoffIndex >= 0 && (historyIndex.get(user.id) ?? 0) <= cutoffIndex) {
+    const roundIndex = historyIndex.get(user.id) ?? 0
+    if (excludedIds && (excludedIds.has(user.id) || excludedIds.has(reply.id))) {
+      continue
+    }
+    if (cutoffIndex >= 0 && roundIndex <= cutoffIndex) {
+      continue
+    }
+    for (const item of compressionBlocks) {
+      if (!item.emitted && roundIndex >= item.start) {
+        messages.push(
+          {
+            role: 'user',
+            content: '以下是我压缩过的上下文摘要，请把它当作已发生过的对话：\n\n' + item.block.summary,
+          },
+          { role: 'assistant', content: [{ type: 'text', text: '好的，我已经记住了这些上下文。' }] }
+        )
+        item.emitted = true
+      }
+    }
+    if (compressionBlocks.some((item) => roundIndex >= item.start && roundIndex <= item.end)) {
       continue
     }
     // 历史提问没有文字、附件也都没有 serverId 时，提问为空，连同回答一起省略。

@@ -3,7 +3,7 @@ import { streamMessage } from '../api/client.js'
 import type { CreateMessageRequest } from '../api/types.js'
 import { getVisibleMessages } from './branches.js'
 import { CONTEXT_WINDOW, estimateTokens, plainText, resolveBudgets } from './tokens.js'
-import type { Message, Session } from './types.js'
+import type { ContextCompression, Message, Session } from './types.js'
 
 export { CONTEXT_WINDOW, DEFAULT_THRESHOLD_TOKENS, resolveBudgets } from './tokens.js'
 
@@ -113,6 +113,8 @@ const summarize = async (transcript: string): Promise<string> => {
 export type CompactionStore = {
   getSession: (id: string) => Session | undefined
   updateCompaction: (id: string, compaction: { summary: string; throughId: string; updatedAt: number }) => void
+  /** 手动压缩某段消息后写回摘要块 */
+  updateContextCompressions: (id: string, compressions: ContextCompression[]) => void
 }
 
 /** 压缩结果：失败时带上可以直接展示给用户的原因 */
@@ -160,8 +162,10 @@ export const compactSession = async (
   if (!session) {
     return { ok: false, reason: '会话还没加载' }
   }
-  // 只压缩当前分支：session.messages 里可能还有切走的旧分支，发了也不会进请求
-  const messages = getVisibleMessages(session)
+  // 只压缩当前分支：session.messages 里可能还有切走的旧分支，发了也不会进请求；
+  // 用户手动移出上下文的消息同样不参与压缩
+  const excluded = new Set(session.excludedMessageIds ?? [])
+  const messages = getVisibleMessages(session).filter((message) => !excluded.has(message.id))
   if (messages.length <= 2) {
     return { ok: false, reason: '消息太少，没有可压缩的区间' }
   }
@@ -200,6 +204,77 @@ export const compactSession = async (
   } catch (error) {
     const reason = describeError(error)
     console.warn('[compaction] failed:', reason)
+    return { ok: false, reason }
+  }
+}
+
+/**
+ * 手动压缩用户选中的一段消息：把选中的轮次（含成对的回答）压成一份检查点，
+ * 之后请求时用摘要替换这一段。原文继续留在本地，可随时恢复。
+ */
+export const compressMessages = async (
+  store: CompactionStore,
+  sessionId: string,
+  messageIds: readonly string[]
+): Promise<CompactionResult> => {
+  const session = store.getSession(sessionId)
+  if (!session) {
+    return { ok: false, reason: '会话还没加载' }
+  }
+  const messages = getVisibleMessages(session)
+  const indexOf = new Map(messages.map((message, index) => [message.id, index]))
+  const selected = messageIds
+    .map((id) => indexOf.get(id))
+    .filter((index): index is number => typeof index === 'number')
+  if (selected.length === 0) {
+    return { ok: false, reason: '没有选中可以压缩的消息' }
+  }
+  // 把选择扩到整轮：提问和它的回答一起压缩，避免请求里出现落单的一半
+  const rounds = messages.map((message, index) => {
+    if (message.role === 'user' && messages[index + 1]?.role === 'assistant') {
+      return [index, index + 1]
+    }
+    if (message.role === 'assistant' && messages[index - 1]?.role === 'user') {
+      return [index - 1, index]
+    }
+    return [index, index]
+  })
+  const picked = new Set<number>()
+  for (const index of selected) {
+    for (const covered of rounds[index]) {
+      picked.add(covered)
+    }
+  }
+  const start = Math.min(...picked)
+  const end = Math.max(...picked)
+  const block = messages.slice(start, end + 1)
+  if (block.length === 0) {
+    return { ok: false, reason: '没有选中可以压缩的消息' }
+  }
+  try {
+    const summary = await summarize(renderTranscript(block))
+    if (!summary) {
+      return { ok: false, reason: '模型没有返回摘要内容' }
+    }
+    const latest = store.getSession(sessionId)
+    if (!latest || !getVisibleMessages(latest).some((message) => message.id === block[0].id)) {
+      return { ok: false, reason: '压缩期间会话发生了变化' }
+    }
+    const compression = {
+      id: 'ctx-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      summary,
+      fromId: block[0].id,
+      throughId: block[block.length - 1].id,
+      createdAt: Date.now(),
+    }
+    store.updateContextCompressions(sessionId, [
+      ...(latest.contextCompressions ?? []),
+      compression,
+    ])
+    return { ok: true }
+  } catch (error) {
+    const reason = describeError(error)
+    console.warn('[compaction] manual failed:', reason)
     return { ok: false, reason }
   }
 }

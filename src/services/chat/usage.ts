@@ -112,7 +112,10 @@ export const totalUsage = (): UsageStats => {
  */
 export const contextPressure = (session: Session | null) => {
   let tokens = 0
-  const visible = session ? getVisibleMessages(session) : []
+  const excluded = new Set(session?.excludedMessageIds ?? [])
+  const visible = session
+    ? getVisibleMessages(session).filter((message) => !excluded.has(message.id))
+    : []
   const lastUsage: AssistantMessage | undefined = [...visible]
     .reverse()
     .find((message): message is AssistantMessage => message.role === 'assistant' && Boolean(message.usage))
@@ -125,13 +128,27 @@ export const contextPressure = (session: Session | null) => {
     const cutoffIndex = compaction
       ? visible.findIndex((message) => message.id === compaction.throughId)
       : -1
-    if (compaction && cutoffIndex >= 0) {
-      tokens =
-        Math.ceil(compaction.summary.length / 2) +
-        estimateTokens(visible.slice(cutoffIndex + 1))
-    } else {
-      tokens = estimateTokens(visible)
+    // 手动压缩块只算摘要，被它替换掉的原文不再计入
+    const covered = new Set<string>()
+    let summaryTokens = 0
+    for (const block of session.contextCompressions ?? []) {
+      const start = visible.findIndex((message) => message.id === block.fromId)
+      const end = visible.findIndex((message) => message.id === block.throughId)
+      if (start < 0 || end < start) {
+        continue
+      }
+      for (let index = start; index <= end; index += 1) {
+        covered.add(visible[index].id)
+      }
+      summaryTokens += Math.ceil(block.summary.length / 2)
     }
+    const rest = (cutoffIndex >= 0 ? visible.slice(cutoffIndex + 1) : visible).filter(
+      (message) => !covered.has(message.id)
+    )
+    tokens =
+      (compaction && cutoffIndex >= 0 ? Math.ceil(compaction.summary.length / 2) : 0) +
+      summaryTokens +
+      estimateTokens(rest)
   }
   return { tokens, window: CONTEXT_WINDOW, ratio: Math.min(1, tokens / CONTEXT_WINDOW) }
 }

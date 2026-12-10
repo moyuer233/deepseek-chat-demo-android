@@ -26,6 +26,7 @@ import {
   useSettingsDialog,
 } from '../components/settings/settingsDialogState.js'
 import { SettingsDialog } from '../components/settings/SettingsDialog.js'
+import { ContextManager } from '../components/context/ContextManager.js'
 import { Toast } from '../components/base/Toast.js'
 import { ImportIsland } from '../components/base/ImportIsland.js'
 import { showToast } from '../components/base/toastState.js'
@@ -236,6 +237,7 @@ export const App = () => {
         <SearchPanel />
       </div>
       <SettingsDialog />
+      <ContextManager />
       <Toast />
       <ImportIsland />
     </>

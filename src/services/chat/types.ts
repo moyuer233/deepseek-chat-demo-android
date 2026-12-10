@@ -109,9 +109,24 @@ export type AssistantMessage = MessageBranch & {
 
 export type Message = UserMessage | AssistantMessage
 
+/** 用户在上下文管理里手动压缩的一段对话：原文保留在本地，请求时用 summary 代替 */
+export type ContextCompression = {
+  id: string
+  summary: string
+  /** 这段对话的第一条消息 id（含） */
+  fromId: string
+  /** 这段对话的最后一条消息 id（含） */
+  throughId: string
+  createdAt: number
+}
+
 export type Session = {
   /** 上下文压缩：throughId 之前的消息用 summary 代替 */
   compaction?: { summary: string; throughId: string; updatedAt: number }
+  /** 用户手动移出上下文的消息 id：本地照常保留，只是不再发给模型 */
+  excludedMessageIds?: string[]
+  /** 用户点「压缩」把某段对话压成的摘要块：请求时用它替换掉这一段原文 */
+  contextCompressions?: ContextCompression[]
   id: string
   title: string
   createdAt: number

@@ -5,6 +5,7 @@ import {
   IconCopyOutline16,
   IconEditOutline16,
   IconEllipsisOutline16,
+  IconPanelLeftOutline16,
   IconTrashOutline16,
 } from '../base/icons.js'
 import { duplicateSession, renameSession, selectSession } from '../../services/chat/store.js'
@@ -12,6 +13,7 @@ import type { SessionSummary } from '../../services/chat/types.js'
 import { IconButton } from '../base/IconButton.js'
 import { Menu } from '../base/Menu.js'
 import { closeMobileSider } from './mobileSiderState.js'
+import { openContextManager } from '../context/contextManagerState.js'
 import styles from './SessionItem.module.css'
 
 export const SessionItem = memo(function SessionItem({
@@ -69,6 +71,16 @@ export const SessionItem = memo(function SessionItem({
               label: t('sessionItemMenuRenameOption'),
               icon: <IconEditOutline16 />,
               onSelect: () => setEditing(true),
+            },
+            {
+              key: 'context',
+              label: t('contextManager'),
+              icon: <IconPanelLeftOutline16 />,
+              onSelect: () => {
+                selectSession(session.id)
+                closeMobileSider()
+                openContextManager(session.id)
+              },
             },
             {
               key: 'duplicate',

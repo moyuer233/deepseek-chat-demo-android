@@ -7,7 +7,11 @@ import {
   getVisibleMessages,
   type MessageVersions,
 } from '../../services/chat/branches.js'
-import { selectMessageVersion } from '../../services/chat/store.js'
+import {
+  removeContextCompression,
+  selectMessageVersion,
+  setMessagesExcluded,
+} from '../../services/chat/store.js'
 import { useSettings } from '../../services/settings.js'
 import type { Session } from '../../services/chat/types.js'
 import { IconChevronDownOutline20 } from '../base/icons.js'
@@ -15,7 +19,13 @@ import { closeSearchPanel } from '../search/searchPanelState.js'
 import { AssistantMessage } from './AssistantMessage.js'
 import { ScrollToBottomContext } from './scrollContext.js'
 import { UserMessage } from './UserMessage.js'
-import type { Message } from '../../services/chat/types.js'
+import type { ContextCompression, Message } from '../../services/chat/types.js'
+
+/** 主会话列表的一行：单条消息，或一段被折叠的「已删除 / 已压缩」消息 */
+type ChatRow =
+  | { key: string; kind: 'message'; message: Message }
+  | { key: string; kind: 'excluded'; messages: Message[] }
+  | { key: string; kind: 'compressed'; messages: Message[]; block: ContextCompression }
 
 /**
  * 会话共用可重试的附件上传失败入口，覆盖当前提问与历史消息中的附件。
@@ -78,6 +88,8 @@ export const MessageList = ({
   // 是否停在底部。离开底部才显示「转至底部」——官方 2.10.1 的显示条件同样是「不在底部」
   // （vr1.java:2020 附近：(正在滚动 || 滚动偏移 > 0) && 滚动比例 > 0）
   const [atBottom, setAtBottom] = useState(true)
+  // 主会话里被删除 / 被压缩的段落默认折叠，点标题展开
+  const [expandedBlocks, setExpandedBlocks] = useState<Set<string>>(() => new Set())
   const messages = getVisibleMessages(session)
   const [previousVersions, setPreviousVersions] = useState(() =>
     buildMessageVersions(session, new Map())
@@ -412,63 +424,178 @@ export const MessageList = ({
     scroll.scrollTop += Math.max(-limit, Math.min(limit, delta))
   }, [measureVersion, scrollToBottom])
 
-  // 每条消息的累计偏移。未量到真值的按 ESTIMATED_ITEM_HEIGHT 估，
-  // 量到后会触发 measureVersion 变化重新算。
-  const offsets = new Array<number>(messages.length + 1)
-  let offsetY = 0
-  for (let i = 0; i < messages.length; i += 1) {
-    offsets[i] = offsetY
-    offsetY += heightsRef.current.get(messages[i].id) ?? ESTIMATED_ITEM_HEIGHT
+  // 连续被删除的消息、或被同一段摘要压掉的消息，各自折叠成一行；
+  // 这样主会话里只有「已删除」和「已压缩」两块，而不是逐条灰字。
+  const excludedIds = new Set(session.excludedMessageIds ?? [])
+  const compressionByMessageId = new Map<string, ContextCompression>()
+  for (const block of session.contextCompressions ?? []) {
+    const from = messages.findIndex((message) => message.id === block.fromId)
+    const through = messages.findIndex((message) => message.id === block.throughId)
+    if (from < 0 || through < from) {
+      continue
+    }
+    for (let index = from; index <= through; index += 1) {
+      compressionByMessageId.set(messages[index].id, block)
+    }
   }
-  offsets[messages.length] = offsetY
+  const messageIndex = new Map(messages.map((message, index) => [message.id, index]))
+  const rows: ChatRow[] = []
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index]
+    if (excludedIds.has(message.id)) {
+      const group = [message]
+      while (index + 1 < messages.length && excludedIds.has(messages[index + 1].id)) {
+        index += 1
+        group.push(messages[index])
+      }
+      rows.push({ key: 'excluded:' + group[0].id, kind: 'excluded', messages: group })
+      continue
+    }
+    const block = compressionByMessageId.get(message.id)
+    if (block) {
+      const group = [message]
+      while (
+        index + 1 < messages.length &&
+        compressionByMessageId.get(messages[index + 1].id)?.id === block.id
+      ) {
+        index += 1
+        group.push(messages[index])
+      }
+      rows.push({ key: 'compressed:' + block.id, kind: 'compressed', messages: group, block })
+      continue
+    }
+    rows.push({ key: message.id, kind: 'message', message })
+  }
+
+  // 每行的累计偏移。未量到真值的按 ESTIMATED_ITEM_HEIGHT 估，
+  // 量到后会触发 measureVersion 变化重新算。
+  const offsets = new Array<number>(rows.length + 1)
+  let offsetY = 0
+  for (let i = 0; i < rows.length; i += 1) {
+    offsets[i] = offsetY
+    offsetY += heightsRef.current.get(rows[i].key) ?? ESTIMATED_ITEM_HEIGHT
+  }
+  offsets[rows.length] = offsetY
   const totalHeight = offsetY
 
   let sliceStart = 0
-  let sliceEnd = messages.length
+  let sliceEnd = rows.length
   if (viewport.height > 0) {
     const windowTop = viewport.top - OVERSCAN_PX
     const windowBottom = viewport.top + viewport.height + OVERSCAN_PX
-    while (sliceStart < messages.length && offsets[sliceStart + 1] <= windowTop) {
+    while (sliceStart < rows.length && offsets[sliceStart + 1] <= windowTop) {
       sliceStart += 1
     }
     sliceEnd = sliceStart
-    while (sliceEnd < messages.length && offsets[sliceEnd] < windowBottom) {
+    while (sliceEnd < rows.length && offsets[sliceEnd] < windowBottom) {
       sliceEnd += 1
     }
   } else {
-    sliceStart = Math.max(0, messages.length - INITIAL_WINDOW)
+    sliceStart = Math.max(0, rows.length - INITIAL_WINDOW)
   }
 
   const lastIndex = messages.length - 1
   const uploadRetryId = getUploadRetryId(messages, streaming)
-  // 关掉虚拟滚动时的可见窗口：从末尾往前取 windowCount 条，开头补一个「显示更早」按钮
-  const visibleCount = Math.min(messages.length, windowCount)
-  const startIndex = messages.length - visibleCount
+  // 关掉虚拟滚动时的可见窗口：从末尾往前取 windowCount 行，开头补一个「显示更早」按钮
+  const visibleCount = Math.min(rows.length, windowCount)
+  const startIndex = rows.length - visibleCount
   const hiddenCount = startIndex
-  const shown = startIndex > 0 ? messages.slice(startIndex) : messages
-  const renderMessage = (message: Message, index: number) =>
-    message.role === 'user' ? (
-      <UserMessage
-        sessionId={session.id}
-        message={message}
-        retryUploadId={uploadRetryId}
-        isFirst={index === 0}
-        isLast={index === lastIndex || index === lastIndex - 1}
-        busy={streaming}
-        versions={versions.get(message.id) ?? EMPTY_VERSIONS}
-        onSelectVersion={selectVersion}
-      />
-    ) : (
-      <AssistantMessage
-        sessionId={session.id}
-        message={message}
-        isLast={index === lastIndex}
-        streaming={streaming && index === lastIndex}
-        busy={streaming}
-        versions={versions.get(message.id) ?? EMPTY_VERSIONS}
-        onSelectVersion={selectVersion}
-      />
+  const shownRows = startIndex > 0 ? rows.slice(startIndex) : rows
+  const renderBubble = (message: Message) => {
+    const index = messageIndex.get(message.id) ?? 0
+    return message.role === 'user' ? (
+        <UserMessage
+          sessionId={session.id}
+          message={message}
+          retryUploadId={uploadRetryId}
+          isFirst={index === 0}
+          isLast={index === lastIndex || index === lastIndex - 1}
+          busy={streaming}
+          versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+          onSelectVersion={selectVersion}
+        />
+      ) : (
+        <AssistantMessage
+          sessionId={session.id}
+          message={message}
+          isLast={index === lastIndex}
+          streaming={streaming && index === lastIndex}
+          busy={streaming}
+          versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+          onSelectVersion={selectVersion}
+        />
+      )
+  }
+
+  const toggleBlock = (key: string) => {
+    setExpandedBlocks((previous) => {
+      const next = new Set(previous)
+      if (next.has(key)) {
+        next.delete(key)
+      } else {
+        next.add(key)
+      }
+      return next
+    })
+  }
+
+  /** 主会话里的一段折叠块：删除的只显示原文，压缩的在原文下方接一份摘要 */
+  const renderRow = (row: ChatRow) => {
+    if (row.kind === 'message') {
+      return renderBubble(row.message)
+    }
+    const expanded = expandedBlocks.has(row.key)
+    const compressed = row.kind === 'compressed'
+    const restore = () => {
+      if (row.kind === 'compressed') {
+        removeContextCompression(session.id, row.block.id)
+      } else {
+        setMessagesExcluded(session.id, row.messages.map((message) => message.id), false)
+      }
+    }
+    return (
+      <div className={styles.block}>
+        <button
+          type="button"
+          className={styles.blockHead}
+          aria-expanded={expanded}
+          onClick={() => toggleBlock(row.key)}
+        >
+          <span className={styles.blockText}>
+            <span className={styles.blockTitle}>
+              {t(compressed ? 'contextBlockCompressed' : 'contextBlockExcluded', {
+                count: row.messages.length,
+              })}
+            </span>
+            <span className={styles.blockHint}>
+              {t(compressed ? 'contextBlockHintCompressed' : 'contextBlockHintExcluded')}
+            </span>
+          </span>
+          <span className={clsx(styles.blockChevron, expanded && styles.blockChevronOpen)}>
+            <IconChevronDownOutline20 />
+          </span>
+        </button>
+        {expanded ? (
+          <div className={styles.blockBody}>
+            {row.messages.map((message) => (
+              <div key={message.id} className={styles.blockMessage}>
+                {renderBubble(message)}
+              </div>
+            ))}
+            {row.kind === 'compressed' ? (
+              <div className={styles.blockSummary}>
+                <div className={styles.blockSummaryTitle}>{t('contextBlockSummary')}</div>
+                <div className={styles.blockSummaryText}>{row.block.summary}</div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        <button type="button" className={styles.blockAction} onClick={restore}>
+          {t(compressed ? 'contextBlockRestoreCompressed' : 'contextBlockRestoreExcluded')}
+        </button>
+      </div>
     )
+  }
   return (
     <ScrollToBottomContext.Provider value={scrollToBottom}>
       {/* 官方是「悬浮」结构：消息列表占满整高，输入框浮在它上面（消息可以滚到输入框
@@ -491,17 +618,17 @@ export const MessageList = ({
           <div ref={contentRef} className={styles.column}>
             {virtualScroll ? (
               <div className={styles.virtualSpacer} style={{ height: totalHeight }}>
-                {messages.slice(sliceStart, sliceEnd).map((message, offset) => {
+                {rows.slice(sliceStart, sliceEnd).map((row, offset) => {
                   const index = sliceStart + offset
                   return (
                     <div
-                      key={message.id}
-                      ref={getItemRef(message.id)}
-                      data-mid={message.id}
+                      key={row.key}
+                      ref={getItemRef(row.key)}
+                      data-mid={row.key}
                       className={styles.virtualItem}
                       style={{ top: offsets[index] }}
                     >
-                      {renderMessage(message, index)}
+                      {renderRow(row)}
                     </div>
                   )
                 })}
@@ -534,8 +661,8 @@ export const MessageList = ({
                     {t('loadEarlierMessages', { count: Math.min(hiddenCount, PAGE_SIZE) })}
                   </button>
                 ) : null}
-                {shown.map((message, offset) => (
-                  <div key={message.id}>{renderMessage(message, startIndex + offset)}</div>
+                {shownRows.map((row) => (
+                  <div key={row.key}>{renderRow(row)}</div>
                 ))}
               </>
             )}
