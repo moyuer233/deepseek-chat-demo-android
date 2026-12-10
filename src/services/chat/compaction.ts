@@ -409,32 +409,48 @@ export const compressMessages = async (
       picked.add(covered)
     }
   }
-  const start = Math.min(...picked)
-  const end = Math.max(...picked)
-  const block = messages.slice(start, end + 1)
-  if (block.length === 0) {
+  // 只压「连着的」那几段：勾两条相隔很远的消息时，不能把中间的几百条一起吃掉
+  const runs: number[][] = []
+  for (const index of [...picked].sort((a, b) => a - b)) {
+    const last = runs[runs.length - 1]
+    if (last && index === last[last.length - 1] + 1) {
+      last.push(index)
+    } else {
+      runs.push([index])
+    }
+  }
+  const blocks = runs
+    .map((run) => messages.slice(run[0], run[run.length - 1] + 1))
+    .filter((block) => block.length > 0)
+  if (blocks.length === 0) {
     return { ok: false, reason: '没有选中可以压缩的消息' }
   }
   const model = modelFor(session)
   try {
-    const summary = await summarizeConversation(block, model, undefined, onProgress)
-    if (!summary) {
-      return { ok: false, reason: '模型没有返回摘要内容' }
+    const created: ContextCompression[] = []
+    for (const [blockIndex, block] of blocks.entries()) {
+      const report = onProgress
+        ? (done: number, total: number) => onProgress(blockIndex * total + done, blocks.length * total)
+        : undefined
+      const summary = await summarizeConversation(block, model, undefined, report)
+      if (!summary) {
+        return { ok: false, reason: '模型没有返回摘要内容' }
+      }
+      created.push({
+        id: 'ctx-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+        summary,
+        fromId: block[0].id,
+        throughId: block[block.length - 1].id,
+        createdAt: Date.now(),
+      })
     }
     const latest = store.getSession(sessionId)
-    if (!latest || !getVisibleMessages(latest).some((message) => message.id === block[0].id)) {
+    if (!latest || !getVisibleMessages(latest).some((message) => message.id === blocks[0][0].id)) {
       return { ok: false, reason: '压缩期间会话发生了变化' }
-    }
-    const compression = {
-      id: 'ctx-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
-      summary,
-      fromId: block[0].id,
-      throughId: block[block.length - 1].id,
-      createdAt: Date.now(),
     }
     store.updateContextCompressions(sessionId, [
       ...(latest.contextCompressions ?? []),
-      compression,
+      ...created,
     ])
     return { ok: true }
   } catch (error) {

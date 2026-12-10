@@ -17,8 +17,10 @@ const estimateText = (message: Message): string => {
   if (message.role === 'user') {
     return message.content
   }
+  // 只算真正会发出去的内容：历史轮次的思考块在 reply.ts 的 toAssistantParam 里被省略
+  // （只有正在续写的那条 prefix 才带思考），所以要是不扣掉它，深度思考会话的占比会虚高一大截。
   return message.blocks
-    .map((block) => (block.type === 'text' ? block.text : block.type === 'thinking' ? block.thinking : ''))
+    .map((block) => (block.type === 'text' ? block.text : ''))
     .join('\n')
 }
 
@@ -52,7 +54,7 @@ export const estimateTextTokens = (text: string): number => heuristicTextTokens(
  * token 计数的口径版本：换 tokenizer、改计费规则（例如把思考块拆开算）都要改它，
  * 旧版本存下来的数字会被忽略并重算。
  */
-export const TOKEN_COUNT_MODEL = 'deepseek-v4-1'
+export const TOKEN_COUNT_MODEL = 'deepseek-v4-2'
 
 type CachedTokens = { length: number; tokens: number; exact: boolean }
 

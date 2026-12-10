@@ -116,10 +116,9 @@ export const contextPressure = (session: Session | null) => {
         (session.contextCompressions?.length ?? 0) > 0 ||
         (session.excludedMessageIds?.length ?? 0) > 0)
   )
-  const tokens = Math.min(
-    CONTEXT_WINDOW,
-    structureChanged ? localTokens : Math.max(apiTokens, localTokens)
-  )
+  // 不封顶：只要超过窗口就如实显示（例如 1.3M / 1M），否则压掉一段后数值仍被夹在 1M，
+  // 界面上永远看到「1M / 1M (100%)」，压缩和移除上下文看起来完全没生效。
+  const tokens = structureChanged ? localTokens : Math.max(apiTokens, localTokens)
   return { tokens, window: CONTEXT_WINDOW, ratio: tokens / CONTEXT_WINDOW }
 }
 
