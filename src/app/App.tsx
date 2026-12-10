@@ -88,6 +88,12 @@ export const App = () => {
   useEffect(stopReadAloud, [activeId])
   // 移动端选中会话、切换布局后收起抽屉
   useEffect(closeMobileSider, [activeId, isMobile])
+  // 上下文管理是独立页面：打开时把已经滑出的抽屉收起
+  useEffect(() => {
+    if (contextManagerOpen) {
+      closeMobileSider()
+    }
+  }, [contextManagerOpen])
 
   // Android 返回键：按「弹窗 → 抽屉 → 搜索面板 → 会话 → 退出」逐级后退，而不是直接杀 App
   useEffect(() => {
