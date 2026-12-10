@@ -65,6 +65,7 @@ export const en = {
   toolFindFailTooltip: "No related content found",
   readingLink: "Reading",
   historyExportFailed: "Export failed: {message}",
+  historyExportEmpty: "No conversations to export",
   upload: "Upload",
   ttsPlay: "Read aloud",
   ttsStop: "Stop reading",
@@ -257,7 +258,7 @@ export const en = {
   ttsFailed: "Failed to read aloud. Please try again later.",
   // ===== 聊天操作提示 =====
   contextOverflowCompacted: "Context compacted, please retry",
-  contextOverflowCompactFailed: "Context overflowed and compaction failed, please retry",
+  contextOverflowCompactFailed: "Context overflowed and compaction failed{detail}, please retry",
   sessionHistoryTimelineLabelToday: "Today",
   sessionHistoryTimelineLabelYesterday: "Yesterday",
   sessionHistoryTimelineLabel7days: "7 Days",

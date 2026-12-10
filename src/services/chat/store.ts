@@ -1252,14 +1252,17 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           /context|too long|maximum/i.test(error.message) &&
           !/rate.?limit|too many requests|qps/i.test(error.message)
         ) {
-          const compacted = await compactSession({ getSession, updateCompaction }, sessionId, true)
+          const result = await compactSession({ getSession, updateCompaction }, sessionId, true)
           reply = settleReply(reply, 'error', Date.now(), {
             kind: error.kind,
             message: error.message,
             status: error.status,
-            localMessage: compacted
+            localMessage: result.ok
               ? { key: 'contextOverflowCompacted' }
-              : { key: 'contextOverflowCompactFailed' },
+              : {
+                  key: 'contextOverflowCompactFailed',
+                  params: { detail: result.reason ? '（' + result.reason + '）' : '' },
+                },
           })
           break
         }

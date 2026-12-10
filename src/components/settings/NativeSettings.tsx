@@ -164,7 +164,19 @@ export const NativeSettings = ({
       const { name, blob } = await exportHistory()
       await shareBlob(name, blob)
     } catch (error) {
-      showToast({ key: error instanceof BackupError ? error.key : 'historyExportFailed', type: 'error' })
+      // 非预期错误必须带上原因，否则界面只会显示未替换的 {message} 占位符
+      if (!(error instanceof BackupError)) {
+        console.warn('[export] failed:', error)
+      }
+      showToast(
+        error instanceof BackupError
+          ? { key: error.key, type: 'error' }
+          : {
+              key: 'historyExportFailed',
+              params: { message: error instanceof Error ? error.message : String(error) },
+              type: 'error',
+            }
+      )
     } finally {
       setExporting(false)
     }

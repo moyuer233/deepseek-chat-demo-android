@@ -1,15 +1,24 @@
 import { useSettings } from '../settings.js'
 import { streamMessage } from '../api/client.js'
+import type { CreateMessageRequest } from '../api/types.js'
+import { getVisibleMessages } from './branches.js'
 import { CONTEXT_WINDOW, estimateTokens, plainText, resolveBudgets } from './tokens.js'
 import type { Message, Session } from './types.js'
 
 export { CONTEXT_WINDOW, DEFAULT_THRESHOLD_TOKENS, resolveBudgets } from './tokens.js'
 
-/** 单次摘要请求最多送入字符数 */
-const MAX_TRANSCRIPT_CHARS = 400_000
+/**
+ * 单次摘要请求最多送入字符数。1 个中文字约 0.6 token，32 万字符约 19 万 token，
+ * 远低于 1M 窗口，也给「旧检查点 + 新摘要」留足余量。
+ */
+const MAX_TRANSCRIPT_CHARS = 320_000
 
-const renderTranscript = (messages: Message[]): string => {
-  // 从最新往旧累积，超预算时丢掉最旧的部分（最近的消息对续写最重要）
+/** 摘要请求复用聊天用的服务端工具，保持与普通聊天请求同一种形状 */
+const COMPACTION_TOOLS: CreateMessageRequest['tools'] = [
+  { type: 'deepseek_read_url', name: 'deepseek_read_url' },
+]
+
+const renderTranscript = (messages: Message[], previousSummary?: string): string => {
   const rendered = messages.map((message) => {
     const who = message.role === 'user' ? '用户' : '助手'
     const files =
@@ -18,18 +27,27 @@ const renderTranscript = (messages: Message[]): string => {
         : ''
     return `${who}：${plainText(message)}${files}`
   })
+  // 旧检查点要原样带上，预算里先扣掉它的长度，剩下的才给原文
+  const budget = Math.max(0, MAX_TRANSCRIPT_CHARS - (previousSummary?.length ?? 0))
   const kept: string[] = []
   let size = 0
+  // 从最新往旧累积，超预算时丢掉最旧的部分（最近的消息对续写最重要）
   for (let i = rendered.length - 1; i >= 0; i -= 1) {
     const block = rendered[i]
-    if (size + block.length > MAX_TRANSCRIPT_CHARS && kept.length > 0) {
+    if (size + block.length > budget && kept.length > 0) {
       break
     }
     kept.push(block)
     size += block.length
   }
-  const text = kept.reverse().join('\n\n')
-  return size > MAX_TRANSCRIPT_CHARS ? text.slice(-MAX_TRANSCRIPT_CHARS) : text
+  let text = kept.reverse().join('\n\n')
+  if (text.length > budget) {
+    text = text.slice(-budget)
+  }
+  if (!previousSummary) {
+    return text
+  }
+  return `早前对话的检查点（旧）：\n${previousSummary}\n\n--- 以下是之后的新对话 ---\n\n${text}`
 }
 
 /** DSH compaction-basic 的检查点结构（中文版） */
@@ -62,26 +80,25 @@ const COMPACTION_INSTRUCTION = [
   '## 关键上下文',
   '- [决定与理由、约束、用户偏好、未决问题、继续所需数据]',
   '',
-  '规则：保留精确文件路径、命令、错误字符串、标识符、数值、函数签名与语法片段；忠实记录用户反馈与明确指令，尤其是纠正；不要提及本次摘要请求或上下文已被压缩；只输出检查点文本。',
+  '规则：保留精确文件路径、命令、错误字符串、标识符、数值、函数签名与语法片段；忠实记录用户反馈与明确指令，尤其是纠正；不要提及本次摘要请求或上下文已被压缩；只输出检查点文本；不要调用任何工具。',
+  '如果输入里已经有一份「旧检查点」，不要逐字照抄：保留仍然成立的事实、丢掉过时的内容，把它和之后的新对话合并成一份检查点。',
 ].join('\n')
 
 const summarize = async (transcript: string): Promise<string> => {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 180_000)
   try {
-    let summary = ''
-    const body = {
-      model: 'deepseek-flash' as const,
+    const body: CreateMessageRequest = {
+      model: 'deepseek-flash',
       system: '你是对话压缩引擎，只输出检查点文本。',
-      messages: [
-        { role: 'user' as const, content: transcript },
-        { role: 'user' as const, content: COMPACTION_INSTRUCTION },
-      ],
-      thinking: { type: 'disabled' as const },
-      tools: [],
-      safety_check: { level: 'high' as const },
+      // 单条 user 消息：摘要指令接在对话正文之后，与普通聊天请求的角色顺序一致
+      messages: [{ role: 'user', content: `${transcript}\n\n---\n\n${COMPACTION_INSTRUCTION}` }],
+      thinking: { type: 'disabled' },
+      safety_check: { level: 'high' },
+      tools: COMPACTION_TOOLS,
     }
-    for await (const event of streamMessage(useSettings.getState().apiKey ?? '', body, controller.signal)) {
+    let summary = ''
+    for await (const event of streamMessage('', body, controller.signal)) {
       if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
         summary += event.delta.text
       }
@@ -98,6 +115,9 @@ export type CompactionStore = {
   updateCompaction: (id: string, compaction: { summary: string; throughId: string; updatedAt: number }) => void
 }
 
+/** 压缩结果：失败时带上可以直接展示给用户的原因 */
+export type CompactionResult = { ok: boolean; reason?: string }
+
 /** 从末尾往前保留约 retainRatio 的 token，返回切点下标（保留这段之后的原文） */
 const selectCutoffIndex = (messages: Message[], retainTokens: number): number => {
   let retained = 0
@@ -109,57 +129,85 @@ const selectCutoffIndex = (messages: Message[], retainTokens: number): number =>
   return Math.max(0, index - 1)
 }
 
+/** 把异常压成一句能展示的原因（HTTP 状态 + 服务端原文） */
+const describeError = (error: unknown): string => {
+  if (error instanceof Error && error.name === 'AbortError') {
+    return '摘要请求超时（180 秒）'
+  }
+  const status = (error as { status?: number }).status
+  const message = error instanceof Error ? error.message : String(error)
+  const text = message.replace(/\s+/g, ' ').trim().slice(0, 160)
+  return status ? `HTTP ${status}：${text}` : text || '未知错误'
+}
+
 /**
  * DSH compaction-basic 同款：接近上下文上限时，把旧区间压缩成结构化检查点。
  * - 阈值 = 上下文窗口 × 0.8（或设置里的 compactThresholdTokens），可用 force 跳过；
- * - 保留最近约 15% token 的原文；
- * - 摘要失败静默，不影响聊天。
+ * - 只处理当前分支的可见消息（与真正发出去的请求一致）；
+ * - 保留最近约 16% token 的原文；
+ * - 失败不再静默：返回原因，由调用方展示。
  */
-export const compactSession = async (store: CompactionStore, sessionId: string, force = false): Promise<boolean> => {
+export const compactSession = async (
+  store: CompactionStore,
+  sessionId: string,
+  force = false
+): Promise<CompactionResult> => {
   const settings = useSettings.getState()
   if (!settings.autoCompact && !force) {
-    return false
+    return { ok: false }
   }
   const session = store.getSession(sessionId)
-  if (!session || session.messages.length <= 2) {
-    return false
+  if (!session) {
+    return { ok: false, reason: '会话还没加载' }
+  }
+  // 只压缩当前分支：session.messages 里可能还有切走的旧分支，发了也不会进请求
+  const messages = getVisibleMessages(session)
+  if (messages.length <= 2) {
+    return { ok: false, reason: '消息太少，没有可压缩的区间' }
   }
   const budgets = resolveBudgets(CONTEXT_WINDOW)
   const threshold = settings.compactThresholdTokens || budgets.thresholdTokens
-  const total = estimateTokens(session.messages)
+  const total = estimateTokens(messages)
   if (!force && total < threshold) {
-    return false
+    return { ok: false }
   }
-  const retainTokens = budgets.retainTokens
-  // 手动压缩：保留最近 4 条原文即可，让「立即压缩」在小会话上也能验证效果
+  // 手动/超限压缩：保留最后一条原文即可，让大消息会话也能压出空间
   const cutoffIndex = force
-    ? Math.max(0, session.messages.length - 5)
-    : selectCutoffIndex(session.messages, retainTokens)
+    ? Math.max(0, messages.length - 2)
+    : selectCutoffIndex(messages, budgets.retainTokens)
   if (cutoffIndex <= 0) {
-    return false
+    return { ok: false, reason: '消息太少，没有可压缩的区间' }
   }
-  const cutoff = session.messages[cutoffIndex]
-  if (session.compaction?.throughId === cutoff.id && !force) {
-    return false
+  const cutoff = messages[cutoffIndex]
+  if (!force && session.compaction?.throughId === cutoff.id) {
+    return { ok: false }
   }
-  const older = session.messages.slice(0, cutoffIndex + 1)
+  // 上一次的检查点要一起送进去合并，否则多次压缩会把早前的结论丢掉
+  const previousSummary =
+    session.compaction && session.compaction.throughId !== cutoff.id ? session.compaction.summary : undefined
+  const older = messages.slice(0, cutoffIndex + 1)
   try {
-    const summary = await summarize(renderTranscript(older))
+    const summary = await summarize(renderTranscript(older, previousSummary))
     if (!summary) {
-      return false
+      return { ok: false, reason: '模型没有返回摘要内容' }
     }
     const latest = store.getSession(sessionId)
-    if (!latest || !latest.messages.some((message) => message.id === cutoff.id)) {
-      return false
+    if (!latest || !getVisibleMessages(latest).some((message) => message.id === cutoff.id)) {
+      return { ok: false, reason: '压缩期间会话发生了变化' }
     }
     store.updateCompaction(sessionId, { summary, throughId: cutoff.id, updatedAt: Date.now() })
-    return true
-  } catch {
-    return false
+    return { ok: true }
+  } catch (error) {
+    const reason = describeError(error)
+    console.warn('[compaction] failed:', reason)
+    return { ok: false, reason }
   }
 }
 
 /** 回合结束后自动触发（不阻塞） */
 export const maybeCompact = async (store: CompactionStore, sessionId: string): Promise<void> => {
-  await compactSession(store, sessionId)
+  const result = await compactSession(store, sessionId)
+  if (!result.ok && result.reason) {
+    console.warn('[compaction] skipped:', result.reason)
+  }
 }

@@ -417,6 +417,14 @@ class MainActivity : ComponentActivity() {
     }
 
     inner class Bridge {
+        /** 流式导出的打开流：key 是 beginExport 返回的 content:// URI 或文件路径 */
+        private val exportStreams = HashMap<String, java.io.OutputStream>()
+        private val exportWritten = HashMap<String, Long>()
+
+        /** 导出文件名只保留安全字符，避免路径穿越与非法名字 */
+        private fun exportFileName(name: String): String =
+            name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "deepseek_export.zip" }
+
         /** Web 录音前先申请麦克风权限，结果通过 window.__onMicPermission 回传。 */
         @JavascriptInterface
         fun requestMic() {
@@ -586,23 +594,69 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun deleteArchive(path: String) {
-            resolveInExportDir(path)?.delete()
+            exportStreams.remove(path)?.let { runCatching { it.close() } }
+            exportWritten.remove(path)
+            if (path.startsWith("content://")) {
+                runCatching { contentResolver.delete(Uri.parse(path), null, null) }
+                return
+            }
+            val inExportDir = resolveInExportDir(path)
+            if (inExportDir != null) {
+                inExportDir.delete()
+                return
+            }
+            // 低版本导出直接写应用下载目录：只删那个目录里自己的文件
+            val downloads = java.io.File(getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "DeepSeekNative")
+            val candidate = java.io.File(path)
+            if (candidate.parentFile?.canonicalPath == downloads.canonicalPath) {
+                candidate.delete()
+            }
         }
 
+        /**
+         * 开始导出：Android 10+ 直接拿 MediaStore 下载条目的输出流写；
+         * Android 7–9 没有可流式写入的 MediaStore，写到应用下载目录。
+         * 两种方式都只落一份文件，不再「先写 cache 再整份复制」。
+         */
         @JavascriptInterface
         fun beginExport(name: String): String {
-            val dir = exportDir().apply { mkdirs() }
-            val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "deepseek_export.zip" }
-            return java.io.File(dir, safe).apply { outputStream().use { } }.absolutePath
+            val safe = exportFileName(name)
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) {
+                val dir = java.io.File(getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "DeepSeekNative")
+                    .apply { mkdirs() }
+                val target = java.io.File(dir, safe)
+                val out = java.io.FileOutputStream(target, false)
+                exportStreams[target.absolutePath] = out
+                exportWritten[target.absolutePath] = 0L
+                return target.absolutePath
+            }
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, safe)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/DeepSeekNative")
+                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException(NativeCopy.cannotCreateDownload)
+            val out = contentResolver.openOutputStream(uri)
+            if (out == null) {
+                runCatching { contentResolver.delete(uri, null, null) }
+                throw IllegalStateException(NativeCopy.cannotWriteDownload)
+            }
+            exportStreams[uri.toString()] = out
+            exportWritten[uri.toString()] = 0L
+            return uri.toString()
         }
 
         @JavascriptInterface
         fun appendExport(path: String, base64: String): Long {
-            val file = resolveInExportDir(path) ?: return -1L
+            val out = exportStreams[path] ?: return -1L
             return try {
                 val bytes = Base64.decode(base64, Base64.DEFAULT)
-                java.io.FileOutputStream(file, true).use { it.write(bytes) }
-                file.length()
+                out.write(bytes)
+                val total = (exportWritten[path] ?: 0L) + bytes.size
+                exportWritten[path] = total
+                total
             } catch (e: Exception) {
                 -1L
             }
@@ -610,46 +664,30 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun finishExport(path: String, mime: String, name: String) {
+            val out = exportStreams.remove(path)
+            exportWritten.remove(path)
             try {
-                val file = resolveInExportDir(path) ?: return
-                if (!file.exists()) return
-                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) {
-                    val dir = java.io.File(getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "DeepSeekNative").apply { mkdirs() }
-                    val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "deepseek_export.zip" }
-                    val target = java.io.File(dir, safeName)
-                    file.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+                out?.flush()
+                out?.close()
+                if (path.startsWith("content://")) {
+                    // 写入完成后再去掉 pending 标记，下载目录里才可见
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    contentResolver.update(Uri.parse(path), values, null, null)
                     runOnUiThread {
-                        android.widget.Toast.makeText(this@MainActivity, NativeCopy.exportedToPrefix + target.absolutePath, android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(this@MainActivity, NativeCopy.exportedToDownloads, android.widget.Toast.LENGTH_LONG).show()
                     }
-                    return
-                }
-                val values = android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
-                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime.ifBlank { "application/zip" })
-                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/DeepSeekNative")
-                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-                val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IllegalStateException(NativeCopy.cannotCreateDownload)
-                values.clear()
-                values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
-                // 100MB+ 拷贝放后台线程，避免阻塞 WebView 的 JS 线程
-                Thread {
-                    try {
-                        contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-                            ?: throw IllegalStateException(NativeCopy.cannotWriteDownload)
-                        contentResolver.update(uri, values, null, null)
-                        runOnUiThread {
-                            android.widget.Toast.makeText(this@MainActivity, NativeCopy.exportedToDownloads, android.widget.Toast.LENGTH_LONG).show()
-                        }
-                    } catch (e: Exception) {
-                        runCatching { contentResolver.delete(uri, null, null) }
-                        runOnUiThread {
-                            android.widget.Toast.makeText(this@MainActivity, NativeCopy.exportFailedPrefix + (e.message ?: NativeCopy.unknownError), android.widget.Toast.LENGTH_LONG).show()
-                        }
+                } else {
+                    runOnUiThread {
+                        android.widget.Toast.makeText(this@MainActivity, NativeCopy.exportedToPrefix + path, android.widget.Toast.LENGTH_LONG).show()
                     }
-                }.start()
+                }
             } catch (e: Exception) {
+                runCatching { out?.close() }
+                if (path.startsWith("content://")) {
+                    runCatching { contentResolver.delete(Uri.parse(path), null, null) }
+                }
                 android.util.Log.w("NativeShell", "finishExport failed", e)
                 runOnUiThread {
                     android.widget.Toast.makeText(this@MainActivity, NativeCopy.exportFailedPrefix + (e.message ?: NativeCopy.unknownError), android.widget.Toast.LENGTH_LONG).show()

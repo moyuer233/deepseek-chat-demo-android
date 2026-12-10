@@ -6,6 +6,7 @@ import { clearSessionUsage } from './usageTotals.js'
 import type { Session } from './types.js'
 
 export { BackupError } from './history/errors.js'
+import { fail } from './history/errors.js'
 
 // 导入、导出与全部删除串行处理，避免读取归档时数据被清空或两个替换事务交错。
 let backupQueue: Promise<unknown> = Promise.resolve()
@@ -29,15 +30,29 @@ const backupFileName = () => {
  */
 async function* readSessions(): AsyncGenerator<Session> {
   const { sessions, sessionCache } = useChatStore.getState()
+  let exported = 0
   for (const summary of sessions) {
-    const session = Object.hasOwn(sessionCache, summary.id)
+    let session: Session | undefined = Object.hasOwn(sessionCache, summary.id)
       ? sessionCache[summary.id]
-      : await db.loadSession(summary.id)
+      : undefined
     if (!session) {
-      throw new Error(`History session disappeared during export: ${summary.id}`)
+      try {
+        session = await db.loadSession(summary.id)
+      } catch (error) {
+        console.warn('[export] session load failed:', summary.id, error)
+      }
     }
+    if (!session) {
+      // 列表里有、库里没有（例如还没保存成功的新会话）：跳过，别让一条坏记录废掉整次导出
+      console.warn('[export] skip unsaved session:', summary.id)
+      continue
+    }
+    exported += 1
     // 详情读取期间可能重命名，归档标题与开始时的列表保持一致。
     yield { ...session, ...summary }
+  }
+  if (exported === 0) {
+    fail('historyExportEmpty')
   }
 }
 

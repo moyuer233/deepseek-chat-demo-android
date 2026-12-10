@@ -65,6 +65,7 @@ export const zh = {
   toolFindFailTooltip: "未查找到相关内容",
   readingLink: "正在阅读",
   historyExportFailed: "导出失败：{message}",
+  historyExportEmpty: "没有可导出的会话",
   upload: "上传",
   ttsPlay: "朗读",
   ttsStop: "停止朗读",
@@ -258,7 +259,7 @@ export const zh = {
   ttsFailed: "朗读失败，请稍后再试",
   // ===== 聊天操作提示 =====
   contextOverflowCompacted: "上下文已压缩，请重试",
-  contextOverflowCompactFailed: "上下文已超限，压缩失败，请重试",
+  contextOverflowCompactFailed: "上下文已超限，压缩失败{detail}，请重试",
   sessionHistoryTimelineLabelToday: "今天",
   sessionHistoryTimelineLabelYesterday: "昨天",
   sessionHistoryTimelineLabel7days: "7 天内",
