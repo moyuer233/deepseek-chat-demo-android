@@ -1,8 +1,6 @@
-import { getSession, useChatStore } from './store.js'
-import { estimateTokens } from './tokens.js'
+import { estimateContextTokens } from './contextBudget.js'
+import { CONTEXT_WINDOW } from './tokens.js'
 import { getVisibleMessages } from './branches.js'
-import { readSessionUsage } from './usageTotals.js'
-import { CONTEXT_WINDOW } from './compaction.js'
 import type { AssistantMessage, Session } from './types.js'
 
 /** DeepSeek 官方价（CNY / 百万 token），2026-08-17 起；高峰价为基准 */
@@ -75,36 +73,6 @@ export const sessionUsage = (session: Session): UsageStats => {
   return stats
 }
 
-export const totalUsage = (): UsageStats => {
-  const summaries = useChatStore.getState().sessions
-  const total = emptyUsage()
-  const stored = readSessionUsage()
-  for (const summary of summaries) {
-    const saved = stored[summary.id]
-    if (saved) {
-      total.input += saved.input
-      total.cacheRead += saved.cacheRead
-      total.cacheWrite += saved.cacheWrite
-      total.output += saved.output
-      total.requests += saved.requests
-      continue
-    }
-    const session = getSession(summary.id)
-    if (!session) {
-      continue
-    }
-    const usage = sessionUsage(session)
-    total.input += usage.input
-    total.cacheRead += usage.cacheRead
-    total.cacheWrite += usage.cacheWrite
-    total.output += usage.output
-    total.requests += usage.requests
-  }
-  total.totalCost = total.peakCost + total.offPeakCost
-  return total
-}
-
-/** 当前会话上下文占用（按估算 token / 128k） */
 /**
  * 上下文占用：优先用最近一次请求由 API 报告的提示词规模（未缓存输入 + 缓存读取 + 缓存写入），
  * 与 DSH 的 token-meter 口径一致——它包含图片、工具与历史思考，比本地字符估算准确。
@@ -124,31 +92,8 @@ export const contextPressure = (session: Session | null) => {
     tokens =
       usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
   } else if (session) {
-    const compaction = session.compaction
-    const cutoffIndex = compaction
-      ? visible.findIndex((message) => message.id === compaction.throughId)
-      : -1
-    // 手动压缩块只算摘要，被它替换掉的原文不再计入
-    const covered = new Set<string>()
-    let summaryTokens = 0
-    for (const block of session.contextCompressions ?? []) {
-      const start = visible.findIndex((message) => message.id === block.fromId)
-      const end = visible.findIndex((message) => message.id === block.throughId)
-      if (start < 0 || end < start) {
-        continue
-      }
-      for (let index = start; index <= end; index += 1) {
-        covered.add(visible[index].id)
-      }
-      summaryTokens += Math.ceil(block.summary.length / 2)
-    }
-    const rest = (cutoffIndex >= 0 ? visible.slice(cutoffIndex + 1) : visible).filter(
-      (message) => !covered.has(message.id)
-    )
-    tokens =
-      (compaction && cutoffIndex >= 0 ? Math.ceil(compaction.summary.length / 2) : 0) +
-      summaryTokens +
-      estimateTokens(rest)
+    // 还没有请求记录：退回本地估算，与发送前的超限判断同一套口径
+    tokens = estimateContextTokens(session)
   }
   return { tokens, window: CONTEXT_WINDOW, ratio: Math.min(1, tokens / CONTEXT_WINDOW) }
 }

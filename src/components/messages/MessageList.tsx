@@ -427,18 +427,18 @@ export const MessageList = ({
   // 连续被删除的消息、或被同一段摘要压掉的消息，各自折叠成一行；
   // 这样主会话里只有「已删除」和「已压缩」两块，而不是逐条灰字。
   const excludedIds = new Set(session.excludedMessageIds ?? [])
+  const messageIndex = new Map(messages.map((message, index) => [message.id, index]))
   const compressionByMessageId = new Map<string, ContextCompression>()
   for (const block of session.contextCompressions ?? []) {
-    const from = messages.findIndex((message) => message.id === block.fromId)
-    const through = messages.findIndex((message) => message.id === block.throughId)
-    if (from < 0 || through < from) {
+    const from = messageIndex.get(block.fromId)
+    const through = messageIndex.get(block.throughId)
+    if (from === undefined || through === undefined || through < from) {
       continue
     }
     for (let index = from; index <= through; index += 1) {
       compressionByMessageId.set(messages[index].id, block)
     }
   }
-  const messageIndex = new Map(messages.map((message, index) => [message.id, index]))
   const rows: ChatRow[] = []
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index]
@@ -448,7 +448,8 @@ export const MessageList = ({
         index += 1
         group.push(messages[index])
       }
-      rows.push({ key: 'excluded:' + group[0].id, kind: 'excluded', messages: group })
+      // key 取组末条：从管理页恢复组内第一条时，块不会因为首条变化而被当成新块自动折叠
+      rows.push({ key: 'excluded:' + group[group.length - 1].id, kind: 'excluded', messages: group })
       continue
     }
     const block = compressionByMessageId.get(message.id)

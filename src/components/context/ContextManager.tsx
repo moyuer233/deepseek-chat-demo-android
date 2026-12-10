@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { getVisibleMessages } from '../../services/chat/branches.js'
 import { compressMessages } from '../../services/chat/compaction.js'
@@ -13,7 +13,6 @@ import {
   useChatStore,
 } from '../../services/chat/store.js'
 import { estimateTokens, plainText } from '../../services/chat/tokens.js'
-import type { Message } from '../../services/chat/types.js'
 import { IconCheckOutline16, IconChevronLeftOutline20 } from '../base/icons.js'
 import { showToast } from '../base/toastState.js'
 import { closeContextManager, useContextManager } from './contextManagerState.js'
@@ -23,7 +22,8 @@ import styles from './ContextManager.module.css'
 export const ContextManager = () => {
   const t = useTranslate()
   const sessionId = useContextManager((state) => state.sessionId)
-  const session = useChatStore((state) => (state.activeId ? state.sessionCache[state.activeId] : undefined))
+  // 按要管理的会话取详情：activeId 可能已经切走（或为 null），不能拿它当数据源
+  const session = useChatStore((state) => (sessionId ? state.sessionCache[sessionId] : undefined))
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [anchorId, setAnchorId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -36,6 +36,19 @@ export const ContextManager = () => {
   const messages = useMemo(() => (session ? getVisibleMessages(session) : []), [session])
   const indexOf = useMemo(() => new Map(messages.map((message, index) => [message.id, index])), [messages])
   const excludedIds = useMemo(() => new Set(session?.excludedMessageIds ?? []), [session])
+  // 预览文本与单条 token 量只跟消息内容有关：一次算好，勾选/筛选时不再重算整表
+  const rows = useMemo(
+    () =>
+      messages.map((message) => {
+        const text = plainText(message).replace(/\s+/g, ' ').trim()
+        return {
+          message,
+          tokens: estimateTokens([message]),
+          preview: text ? text.slice(0, 140) : null,
+        }
+      }),
+    [messages]
+  )
   // 被摘要替换掉的消息：按 [fromId, throughId] 在可见分支里的区间算出来
   const compressedIds = useMemo(() => {
     const covered = new Set<string>()
@@ -57,26 +70,23 @@ export const ContextManager = () => {
   // 列表按筛选条件收窄；全选与「起点/到这里」都只作用于筛选后的结果
   const shown = useMemo(() => {
     if (!filtersActive) {
-      return messages
+      return rows
     }
     const now = Date.now()
     const day = 24 * 60 * 60 * 1000
     const span = timeFilter === 'day' ? day : timeFilter === 'week' ? 7 * day : 30 * day
-    return messages.filter((message) => {
+    return rows.filter(({ message, tokens }) => {
       if (timeFilter !== 'all' && now - message.createdAt > span) {
         return false
       }
-      if (sizeFilter !== 'all') {
-        const tokens = estimateTokens([message])
-        if (sizeFilter === 'small' && tokens >= 1000) {
-          return false
-        }
-        if (sizeFilter === 'medium' && (tokens < 1000 || tokens > 8000)) {
-          return false
-        }
-        if (sizeFilter === 'large' && tokens <= 8000) {
-          return false
-        }
+      if (sizeFilter === 'small' && tokens >= 1000) {
+        return false
+      }
+      if (sizeFilter === 'medium' && (tokens < 1000 || tokens > 8000)) {
+        return false
+      }
+      if (sizeFilter === 'large' && tokens <= 8000) {
+        return false
       }
       if (compressedFilter !== 'all' && compressedIds.has(message.id) !== (compressedFilter === 'on')) {
         return false
@@ -86,7 +96,7 @@ export const ContextManager = () => {
       }
       return true
     })
-  }, [messages, filtersActive, timeFilter, sizeFilter, compressedFilter, excludedFilter, compressedIds, excludedIds])
+  }, [rows, filtersActive, timeFilter, sizeFilter, compressedFilter, excludedFilter, compressedIds, excludedIds])
 
   const resetFilters = () => {
     setTimeFilter('all')
@@ -95,13 +105,19 @@ export const ContextManager = () => {
     setExcludedFilter('all')
   }
 
+  // 全屏页也支持 Esc 关闭（Android 返回键由原生层处理）
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        closeContextManager()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   if (!sessionId) {
     return null
-  }
-
-  const preview = (message: Message) => {
-    const text = plainText(message).replace(/\s+/g, ' ').trim()
-    return text ? text.slice(0, 140) : t('contextNoText')
   }
 
   const toggle = (id: string) => {
@@ -126,8 +142,8 @@ export const ContextManager = () => {
       setAnchorId(null)
       return
     }
-    const from = shown.findIndex((message) => message.id === anchorId)
-    const to = shown.findIndex((message) => message.id === id)
+    const from = shown.findIndex((row) => row.message.id === anchorId)
+    const to = shown.findIndex((row) => row.message.id === id)
     setAnchorId(null)
     if (from < 0 || to < 0) {
       return
@@ -137,19 +153,19 @@ export const ContextManager = () => {
     setSelected((previous) => {
       const next = new Set(previous)
       for (let index = start; index <= end; index += 1) {
-        next.add(shown[index].id)
+        next.add(shown[index].message.id)
       }
       return next
     })
   }
 
-  const allSelected = shown.length > 0 && shown.every((message) => selected.has(message.id))
+  const allSelected = shown.length > 0 && shown.every((row) => selected.has(row.message.id))
 
-  const applyExclude = (excluded: boolean) => {
+  const applyExclude = () => {
     if (!session || selected.size === 0) {
       return
     }
-    setMessagesExcluded(session.id, [...selected], excluded)
+    setMessagesExcluded(session.id, [...selected], true)
     setSelected(new Set())
     setAnchorId(null)
   }
@@ -183,16 +199,21 @@ export const ContextManager = () => {
       }
       // 压缩后的消息不再算「移出上下文」，避免同一段被两种状态各算一次
       setMessagesExcluded(session.id, [...selected], false)
+      setSelected(new Set())
+      setAnchorId(null)
       showToast(t('contextCompressDone'))
     } finally {
       setBusy(false)
-      setSelected(new Set())
-      setAnchorId(null)
     }
   }
 
   return (
-    <div className={styles.overlay} role="dialog" aria-label={t('contextManager')}>
+    <div
+      className={styles.overlay}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('contextManager')}
+    >
       <div className={styles.header}>
         <button type="button" className={styles.back} aria-label={t('back')} onClick={closeContextManager}>
           <IconChevronLeftOutline20 />
@@ -270,7 +291,7 @@ export const ContextManager = () => {
         <button
           type="button"
           className={styles.toolbarButton}
-          onClick={() => setSelected(allSelected ? new Set() : new Set(shown.map((message) => message.id)))}
+          onClick={() => setSelected(allSelected ? new Set() : new Set(shown.map((row) => row.message.id)))}
           disabled={shown.length === 0}
         >
           {t('contextSelectAll')}
@@ -285,13 +306,15 @@ export const ContextManager = () => {
           <span className={styles.count}>{t('contextFilterResult', { count: shown.length })}</span>
         ) : null}
       </div>
-      {messages.length === 0 ? (
+      {!session ? (
+        <div className={styles.empty}>{t('sessionLoading')}</div>
+      ) : messages.length === 0 ? (
         <div className={styles.empty}>{t('contextEmpty')}</div>
       ) : shown.length === 0 ? (
         <div className={styles.empty}>{t('contextFilterEmpty')}</div>
       ) : (
         <ul className={styles.list}>
-          {shown.map((message) => {
+          {shown.map(({ message, preview }) => {
             const checked = selected.has(message.id)
             const excluded = excludedIds.has(message.id)
             const compressed = compressedIds.has(message.id)
@@ -320,7 +343,7 @@ export const ContextManager = () => {
                     {excluded ? <span className={styles.tag}>{t('contextExcluded')}</span> : null}
                     {compressed ? <span className={styles.tag}>{t('contextCompressed')}</span> : null}
                   </div>
-                  <div className={styles.preview}>{preview(message)}</div>
+                  <div className={styles.preview}>{preview ?? t('contextNoText')}</div>
                 </div>
                 <button type="button" className={styles.range} onClick={() => applyRange(message.id)}>
                   {isAnchor ? t('contextAnchorCancel') : anchorId ? t('contextRangeTo') : t('contextRangeFrom')}
@@ -335,7 +358,7 @@ export const ContextManager = () => {
         <button type="button" className={styles.secondary} onClick={applyRestore} disabled={selected.size === 0 || busy}>
           {t('contextRestoreSelected')}
         </button>
-        <button type="button" className={styles.secondary} onClick={() => applyExclude(true)} disabled={selected.size === 0 || busy}>
+        <button type="button" className={styles.secondary} onClick={applyExclude} disabled={selected.size === 0 || busy}>
           {t('contextDelete')}
         </button>
         <button type="button" className={styles.primary} onClick={applyCompress} disabled={selected.size === 0 || busy}>

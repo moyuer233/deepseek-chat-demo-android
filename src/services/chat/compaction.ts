@@ -203,6 +203,7 @@ export const compactSession = async (
     return { ok: true }
   } catch (error) {
     const reason = describeError(error)
+    // oxlint-disable-next-line no-console -- 压缩失败只在控制台留痕，界面另有 toast
     console.warn('[compaction] failed:', reason)
     return { ok: false, reason }
   }
@@ -274,6 +275,7 @@ export const compressMessages = async (
     return { ok: true }
   } catch (error) {
     const reason = describeError(error)
+    // oxlint-disable-next-line no-console -- 手动压缩失败的原因已随 toast 展示，这里留日志
     console.warn('[compaction] manual failed:', reason)
     return { ok: false, reason }
   }
@@ -283,6 +285,7 @@ export const compressMessages = async (
 export const maybeCompact = async (store: CompactionStore, sessionId: string): Promise<void> => {
   const result = await compactSession(store, sessionId)
   if (!result.ok && result.reason) {
+    // oxlint-disable-next-line no-console -- 自动压缩跳过属于正常路径，只记日志
     console.warn('[compaction] skipped:', result.reason)
   }
 }
