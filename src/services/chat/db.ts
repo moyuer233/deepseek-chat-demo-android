@@ -2,7 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { toSessionSummary, type Session, type SessionSummary } from './types.js'
 
 /** IndexedDB 存储结构版本；新增或调整存储、索引时递增。 */
-const DB_VERSION = 11
+const DB_VERSION = 12
 
 /** 文件原件按附件的本地 id 存储，所有引用同一 id 的消息共用一份；用于缩略图、打开查看，以及没有 serverId 时补传。 */
 export type StoredFile = {
@@ -12,6 +12,12 @@ export type StoredFile = {
 
 /** 文件引用留在摘要中，删除会话时通过索引判断原件是否仍被引用。 */
 type StoredSessionSummary = SessionSummary & { fileIds: string[] }
+
+/**
+ * 每条消息的 token 计数：算过一次就存下来，下次启动直接累加。
+ * length 是当时的正文长度，正文变了才会重算；model 是词表口径，换 tokenizer 时旧值作废。
+ */
+export type StoredTokenCount = { id: string; length: number; tokens: number; model: string }
 
 interface ChatDB extends DBSchema {
   /** 当前使用的会话，界面读写都在这里 */
@@ -29,6 +35,8 @@ interface ChatDB extends DBSchema {
    */
   sessionsStaging: { key: string; value: Session }
   filesStaging: { key: string; value: StoredFile }
+  /** 按消息 id 存 token 计数，与会话正文分开，改一条不用重写整个会话 */
+  tokenCounts: { key: string; value: StoredTokenCount }
 }
 
 let dbPromise: Promise<IDBPDatabase<ChatDB>> | null = null
@@ -57,7 +65,7 @@ const getDB = () =>
   (dbPromise ??= openDB<ChatDB>('chat-demo', DB_VERSION, {
     upgrade(db, _oldVersion, _newVersion, tx) {
       // 初始化当前格式需要的存储与索引，不迁移旧消息。
-      for (const name of ['sessions', 'files', 'sessionsStaging', 'filesStaging'] as const) {
+      for (const name of ['sessions', 'files', 'sessionsStaging', 'filesStaging', 'tokenCounts'] as const) {
         if (!db.objectStoreNames.contains(name)) {
           db.createObjectStore(name, { keyPath: 'id' })
         }
@@ -80,6 +88,36 @@ export const loadSessionSummaries = async (): Promise<SessionSummary[]> =>
 
 export const loadSession = async (id: string): Promise<Session | undefined> =>
   (await getDB()).get('sessions', id)
+
+/** 读出全部消息的 token 计数；启动时在后台加载，加载前先用估算顶上。 */
+export const loadTokenCounts = async (): Promise<StoredTokenCount[]> =>
+  (await getDB()).getAll('tokenCounts')
+
+/** 批量写入 token 计数：只写确实算过的消息，正文没变的消息不会重复计算。 */
+export const saveTokenCounts = async (counts: StoredTokenCount[]): Promise<void> => {
+  if (counts.length === 0) {
+    return
+  }
+  const tx = (await getDB()).transaction('tokenCounts', 'readwrite')
+  await Promise.all([
+    (async () => {
+      try {
+        for (const count of counts) {
+          await tx.objectStore('tokenCounts').put(count)
+        }
+      } catch (error) {
+        abortTransaction(tx)
+        throw error
+      }
+    })(),
+    tx.done,
+  ])
+}
+
+/** 覆盖式导入后整库换掉，旧计数一并清空（不清也不会算错，只会占空间）。 */
+export const clearTokenCounts = async (): Promise<void> => {
+  await (await getDB()).clear('tokenCounts')
+}
 
 export const saveSession = async (session: Session, files: StoredFile[] = []): Promise<void> => {
   const summary = storedSummary(session)
@@ -125,12 +163,20 @@ export const renameSession = async (id: string, title: string): Promise<void> =>
 
 /** 删除会话，仅清理已无会话引用的本地原件；远端文件不删。 */
 export const deleteSession = async (sessionId: string): Promise<void> => {
-  const tx = (await getDB()).transaction(['sessions', 'sessionSummaries', 'files'], 'readwrite')
+  const tx = (await getDB()).transaction(
+    ['sessions', 'sessionSummaries', 'files', 'tokenCounts'],
+    'readwrite'
+  )
   await Promise.all([
     (async () => {
       try {
         const summaries = tx.objectStore('sessionSummaries')
         const summary = await summaries.get(sessionId)
+        // 一并删掉这条会话的 token 计数，不然删完还会留下孤儿行
+        const session = await tx.objectStore('sessions').get(sessionId)
+        for (const message of session?.messages ?? []) {
+          await tx.objectStore('tokenCounts').delete(message.id)
+        }
         await tx.objectStore('sessions').delete(sessionId)
         await summaries.delete(sessionId)
         for (const id of summary?.fileIds ?? []) {

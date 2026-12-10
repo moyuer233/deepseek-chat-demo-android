@@ -13,7 +13,8 @@ import {
   useChatStore,
 } from '../services/chat/store.js'
 import { loadAccountToken } from '../services/deepseek/auth.js'
-import { loadTokenizer } from '../services/chat/tokenizer.js'
+import { loadTokenizerWhenIdle } from '../services/chat/tokenizer.js'
+import { hydrateTokenCounts } from '../services/chat/tokens.js'
 import { runBackHandler } from '../services/backHandlers.js'
 import { nativeShell } from '../services/deepseek/shell.js'
 import { SearchPanel } from '../components/search/SearchPanel.js'
@@ -176,9 +177,11 @@ export const App = () => {
     }
   }, [])
 
-  // 官方 tokenizer 词表随包发布：启动后就加载，之后所有 token 数按精确分词算
+  // token 数算过一次就存库：启动时先读回来（长会话直接累加，不用重新分词），
+  // 词表随后空闲加载，只有新消息或被改动的消息才需要再算
   useEffect(() => {
-    void loadTokenizer()
+    void hydrateTokenCounts()
+    loadTokenizerWhenIdle()
   }, [])
 
   useEffect(() => {

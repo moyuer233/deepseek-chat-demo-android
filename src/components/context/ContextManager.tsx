@@ -12,10 +12,9 @@ import {
   updateContextCompressions,
   useChatStore,
 } from '../../services/chat/store.js'
-import { estimateTokens, plainText } from '../../services/chat/tokens.js'
+import { estimateTokens, plainText, useExactProgress } from '../../services/chat/tokens.js'
 import { IconCheckOutline16, IconChevronLeftOutline20 } from '../base/icons.js'
 import { showToast } from '../base/toastState.js'
-import { useTokenizer } from '../../services/chat/tokenizer.js'
 import { closeContextManager, useContextManager } from './contextManagerState.js'
 import styles from './ContextManager.module.css'
 
@@ -34,8 +33,8 @@ export const ContextManager = () => {
   const [compressedFilter, setCompressedFilter] = useState<'all' | 'on' | 'off'>('all')
   const [excludedFilter, setExcludedFilter] = useState<'all' | 'on' | 'off'>('all')
 
-  // 词表加载完成后 token 数变精确，重算行数据（按条缓存在 tokens.ts 里）
-  const tokenizerReady = useTokenizer((state) => state.ready)
+  // 后台把 token 数从估算补算成精确值后重算行数据（按条缓存在 tokens.ts 里）
+  const exactVersion = useExactProgress((state) => state.version)
   const messages = useMemo(() => (session ? getVisibleMessages(session) : []), [session])
   const indexOf = useMemo(() => new Map(messages.map((message, index) => [message.id, index])), [messages])
   const excludedIds = useMemo(() => new Set(session?.excludedMessageIds ?? []), [session])
@@ -43,6 +42,8 @@ export const ContextManager = () => {
   const rows = useMemo(
     () =>
       messages.map((message) => {
+        // exactVersion 只是刷新信号：精确值补算完成后它变了，这一行就会重算
+        void exactVersion
         const text = plainText(message).replace(/\s+/g, ' ').trim()
         return {
           message,
@@ -50,7 +51,7 @@ export const ContextManager = () => {
           preview: text ? text.slice(0, 140) : null,
         }
       }),
-    [messages, tokenizerReady]
+    [messages, exactVersion]
   )
   // 被摘要替换掉的消息：按 [fromId, throughId] 在可见分支里的区间算出来
   const compressedIds = useMemo(() => {

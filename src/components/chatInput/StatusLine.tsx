@@ -2,14 +2,16 @@ import { useTranslate } from '../../i18n/index.js'
 import { getSession, useChatStore } from '../../services/chat/store.js'
 import { contextPressure, emptyUsage, formatTokens, sessionUsage } from '../../services/chat/usage.js'
 import { useTokenizer } from '../../services/chat/tokenizer.js'
+import { useExactProgress } from '../../services/chat/tokens.js'
 import { DshIcon } from './StatusIcons.js'
 import styles from './StatusLine.module.css'
 
 /** 输入框下方的 DSH 风格状态行：模型 / 上下文占用 / tokens / 缓存命中 / 生成性能。 */
 export const StatusLine = ({ sessionId }: { sessionId: string | null }) => {
   const t = useTranslate()
-  // 词表加载完成后由估算切到精确分词，订阅它触发一次重算
+  // 词表加载完成后由估算切到精确分词；之后后台分批补算，数字逐步变准，订阅两者触发重算
   useTokenizer((state) => state.ready)
+  useExactProgress((state) => state.version)
   const cachedSession = useChatStore((state) => (sessionId ? state.sessionCache[sessionId] : undefined))
   const session = cachedSession ?? (sessionId ? (getSession(sessionId) ?? null) : null)
   const usage = session ? sessionUsage(session) : emptyUsage()

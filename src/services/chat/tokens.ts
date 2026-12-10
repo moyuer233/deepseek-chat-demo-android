@@ -1,4 +1,6 @@
-import { exactTextTokens } from './tokenizer.js'
+import { create } from 'zustand'
+import { loadTokenCounts, saveTokenCounts } from './db.js'
+import { exactTextTokens, isTokenizerReady } from './tokenizer.js'
 import type { AssistantMessage, Message } from './types.js'
 
 export const assistantText = (message: AssistantMessage): string =>
@@ -21,10 +23,10 @@ const estimateText = (message: Message): string => {
 }
 
 /**
- * 字符 → token 的粗略换算（tokenizer 词表还没加载完或文本过长时的兜底）。
+ * 字符 → token 的粗略换算（词表还没加载完、或这条消息还没算过时的兜底）。
  * 中文（含全角标点）约 1.7 字符/token，其余（英文、代码）约 3.6 字符/token。
- * 这两组常数按官方 tokenizer 实测校准过（官方词表见 tokenizer.ts）：
- * 中文正文约 1.82 字符/token、英文约 4.65、代码约 2.95，估算口径宁可略高估。
+ * 常数按官方 tokenizer 实测校准（见 tokenizer.ts）：中文约 1.82 字符/token、
+ * 英文约 4.65、代码约 2.95，估算口径宁可略高估。
  */
 const CJK = /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/
 const CJK_CHARS_PER_TOKEN = 1.7
@@ -43,11 +45,37 @@ export const heuristicTextTokens = (text: string): number => {
   return Math.ceil(cjk / CJK_CHARS_PER_TOKEN + other / OTHER_CHARS_PER_TOKEN)
 }
 
-/** 一段文本的 token 数：词表就绪后用官方 tokenizer 精确算，否则退回字符估算 */
-export const estimateTextTokens = (text: string): number => exactTextTokens(text) ?? heuristicTextTokens(text)
+/** 渲染路径上的 token 估算：永远只做字符换算，绝不在渲染时跑 BPE */
+export const estimateTextTokens = (text: string): number => heuristicTextTokens(text)
 
-/** 每条消息的 token 数缓存：内容长度没变就直接复用，避免每次渲染都重新分词 */
-const messageTokenCache = new WeakMap<Message, { length: number; tokens: number }>()
+/**
+ * token 计数的口径版本：换 tokenizer、改计费规则（例如把思考块拆开算）都要改它，
+ * 旧版本存下来的数字会被忽略并重算。
+ */
+export const TOKEN_COUNT_MODEL = 'deepseek-v4-1'
+
+type CachedTokens = { length: number; tokens: number; exact: boolean }
+
+/** 每条消息的 token 数缓存：内容长度没变就直接复用，避免每次渲染都重新算 */
+const messageTokenCache = new WeakMap<Message, CachedTokens>()
+
+/**
+ * 库里存下来的精确计数（消息 id → 长度 + token 数）。
+ * 启动时后台整表读进来，一个会话只要正文没变就完全不用再分词。
+ */
+const storedCounts = new Map<string, { length: number; tokens: number }>()
+
+/** 后台补算进度：每完成一批 +1，界面订阅它把估算换成精确值 */
+export const useExactProgress = create(() => ({ version: 0 }))
+
+/** 待补算的消息 */
+const pending = new Set<Message>()
+let flushing = false
+let lastNotify = 0
+
+/** 待落库的计数：算好一批就攒起来，短时间内的多次改动合成一次写入 */
+const unsaved = new Map<string, { length: number; tokens: number }>()
+let saveTimer: ReturnType<typeof setTimeout> | undefined
 
 const messageTextLength = (message: Message): number =>
   message.role === 'user'
@@ -58,15 +86,145 @@ const messageTextLength = (message: Message): number =>
         0
       )
 
-/** 单条消息的 token 数（含固定开销） */
+const notify = (force: boolean) => {
+  const now = Date.now()
+  if (!force && now - lastNotify < 120) {
+    return
+  }
+  lastNotify = now
+  useExactProgress.setState((state) => ({ version: state.version + 1 }))
+}
+
+const flushSaved = () => {
+  saveTimer = undefined
+  if (unsaved.size === 0) {
+    return
+  }
+  const rows = [...unsaved.entries()].map(([id, count]) => ({ id, length: count.length, tokens: count.tokens, model: TOKEN_COUNT_MODEL }))
+  unsaved.clear()
+  void saveTokenCounts(rows).catch(() => {
+    // 写不进去不影响本次会话的显示，下次启动这条消息重算一次即可
+  })
+}
+
+const scheduleSave = (id: string, count: { length: number; tokens: number }) => {
+  unsaved.set(id, count)
+  if (saveTimer === undefined) {
+    saveTimer = setTimeout(flushSaved, 800)
+  }
+}
+
+const remember = (message: Message, length: number, tokens: number) => {
+  messageTokenCache.set(message, { length, tokens, exact: true })
+  const count = { length, tokens }
+  storedCounts.set(message.id, count)
+  scheduleSave(message.id, count)
+}
+
+/**
+ * 启动时把库里的计数读进内存：读不到就全部按需重算，不影响使用。
+ * 读完后通知界面刷新（估算 → 精确）。
+ */
+export const hydrateTokenCounts = async (): Promise<void> => {
+  try {
+    for (const row of await loadTokenCounts()) {
+      if (row.model === TOKEN_COUNT_MODEL) {
+        storedCounts.set(row.id, { length: row.length, tokens: row.tokens })
+      }
+    }
+  } catch {
+    // 读取失败：退回按需重算
+  }
+  notify(true)
+}
+
+/**
+ * 每帧最多算 10ms，算完一批就攒进待保存队列并通知界面刷新。
+ * 百万字符的会话在手机上一共要几百毫秒，被切成几十片后不再卡住滚动与点击。
+ */
+const flushExact = () => {
+  const start = performance.now()
+  let changed = false
+  while (pending.size > 0 && performance.now() - start < 10) {
+    const iterator = pending.values().next()
+    if (iterator.done) {
+      break
+    }
+    const message = iterator.value
+    pending.delete(message)
+    const length = messageTextLength(message)
+    // 本地已经有这条消息的计数（例如刚重启、或另一处已经算过）就直接复用，不再分词
+    const stored = storedCounts.get(message.id)
+    if (stored && stored.length === length) {
+      messageTokenCache.set(message, { length, tokens: stored.tokens, exact: true })
+      continue
+    }
+    const text = estimateText(message)
+    const exact = exactTextTokens(text)
+    if (exact === null) {
+      // 词表没就绪或单条过长：先按估算记下，下次启动再试；不标精确，避免反复入队
+      messageTokenCache.set(message, {
+        length,
+        tokens: heuristicTextTokens(text) + MESSAGE_OVERHEAD_TOKENS,
+        exact: false,
+      })
+      continue
+    }
+    remember(message, length, exact + MESSAGE_OVERHEAD_TOKENS)
+    changed = true
+  }
+  if (changed) {
+    notify(pending.size === 0)
+  }
+  if (pending.size > 0) {
+    setTimeout(flushExact, 16)
+  } else {
+    flushing = false
+  }
+}
+
+const scheduleExact = (message: Message) => {
+  if (!isTokenizerReady()) {
+    return
+  }
+  // 已有本地计数时不排队
+  const stored = storedCounts.get(message.id)
+  if (stored && stored.length === messageTextLength(message)) {
+    return
+  }
+  // 正在生成的消息还在变长，等定稿再算，免得边打字边分词
+  if (message.role === 'assistant' && (message.status === 'pending' || message.status === 'streaming')) {
+    return
+  }
+  pending.add(message)
+  if (flushing) {
+    return
+  }
+  flushing = true
+  setTimeout(flushExact, 0)
+}
+
+/** 单条消息的 token 数（含固定开销）：库里有且正文没变就直接用，否则先估算再后台补算 */
 export const messageTokens = (message: Message): number => {
   const length = messageTextLength(message)
+  const stored = storedCounts.get(message.id)
+  if (stored && stored.length === length) {
+    const cached = messageTokenCache.get(message)
+    if (!cached || cached.length !== length || !cached.exact) {
+      messageTokenCache.set(message, { length, tokens: stored.tokens, exact: true })
+    }
+    return stored.tokens
+  }
   const cached = messageTokenCache.get(message)
   if (cached && cached.length === length) {
+    if (!cached.exact) {
+      scheduleExact(message)
+    }
     return cached.tokens
   }
-  const tokens = estimateTextTokens(estimateText(message)) + MESSAGE_OVERHEAD_TOKENS
-  messageTokenCache.set(message, { length, tokens })
+  const tokens = heuristicTextTokens(estimateText(message)) + MESSAGE_OVERHEAD_TOKENS
+  messageTokenCache.set(message, { length, tokens, exact: false })
+  scheduleExact(message)
   return tokens
 }
 

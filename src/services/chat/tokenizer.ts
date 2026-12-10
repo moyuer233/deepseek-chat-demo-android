@@ -2,9 +2,8 @@ import { Tokenizer } from '@huggingface/tokenizers'
 import { create } from 'zustand'
 
 /**
- * 官方 DeepSeek V4 tokenizer（tokenizer.json 随包发布）。
- * 加载完成后所有 token 数都按精确分词算；加载前/失败时退回字符估算。
- * 界面订阅 ready，由估算切到精确时重算一遍。
+ * 官方 DeepSeek V4 tokenizer（tokenizer.json 随包发布，6.4MB）。
+ * 加载完成后后台把所有消息的 token 数补算成精确值；加载前/失败时先用字符估算。
  */
 export const useTokenizer = create(() => ({ ready: false, failed: false }))
 
@@ -31,6 +30,26 @@ export const loadTokenizer = (): Promise<void> => {
     }
   })()
   return loading
+}
+
+/**
+ * 首屏之后空闲时再加载词表：6.4MB JSON 解析在手机上要几百毫秒，
+ * 和首屏渲染抢主线程会让长会话启动更慢。
+ */
+export const loadTokenizerWhenIdle = (): void => {
+  if (loading) {
+    return
+  }
+  const start = () => {
+    if (!loading) {
+      void loadTokenizer()
+    }
+  }
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(start, { timeout: 3000 })
+  } else {
+    setTimeout(start, 1200)
+  }
 }
 
 export const isTokenizerReady = (): boolean => tokenizer !== null
