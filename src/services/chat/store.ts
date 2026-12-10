@@ -12,7 +12,7 @@ import {
 } from '../attachments.js'
 import { useSettings } from '../settings.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
-import { compactSession, maybeCompact } from './compaction.js'
+import { maybeCompact } from './compaction.js'
 import { wouldOverflowContext } from './contextBudget.js'
 import { showToast } from '../../components/base/toastState.js'
 import type { ContextOverrides } from './contextBudget.js'
@@ -1391,31 +1391,19 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           })
           break
         }
-        // 上下文超限：DSH 同款恢复策略——先压缩再让用户重试（当前请求快照无法安全重建）
+        // 上下文超限：只报错、交给用户决定。绝不能替用户把整段历史压成检查点——
+        // 那会在用户没要求的情况下改写他的上下文（2026-12-11 用户明确否决）。
         if (
           error instanceof ApiError &&
-          attempt < 1 &&
-          // 只有真正的「上下文超限」才压缩：429 限流（rate limit exceeded）、
-          // 附件超限（maximum files）这类也带 exceed/maximum 字样，压掉整段历史会掩盖真实错误
           error.status === 400 &&
           /context|too long|maximum/i.test(error.message) &&
           !/rate.?limit|too many requests|qps/i.test(error.message)
         ) {
-          const result = await compactSession(
-            { getSession, updateCompaction, updateContextCompressions },
-            sessionId,
-            true
-          )
           reply = settleReply(reply, 'error', Date.now(), {
             kind: error.kind,
             message: error.message,
             status: error.status,
-            localMessage: result.ok
-              ? { key: 'contextOverflowCompacted' }
-              : {
-                  key: 'contextOverflowCompactFailed',
-                  params: { detail: result.reason ? '（' + result.reason + '）' : '' },
-                },
+            localMessage: { key: 'contextOverflowCompressYourself' },
           })
           break
         }

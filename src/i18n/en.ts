@@ -313,7 +313,9 @@ export const en = {
   ttsFailed: "Failed to read aloud. Please try again later.",
   // ===== 聊天操作提示 =====
   contextOverflowCompacted: "Context compacted, please retry",
+  contextOverflowCompressYourself: "The context exceeds the model limit and this request was rejected. Compress part of it (or exclude some messages) in the context manager and try again. Your history and originals are untouched.",
   contextOverflowCompactFailed: "Context overflowed and compaction failed{detail}, please retry",
+  replyNoResponse: "No response after {seconds}s: the context is very large or the network stalled. Compress some of the context and try again.",
   sessionHistoryTimelineLabelToday: "Today",
   sessionHistoryTimelineLabelYesterday: "Yesterday",
   sessionHistoryTimelineLabel7days: "7 Days",

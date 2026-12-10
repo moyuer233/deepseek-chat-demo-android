@@ -4,7 +4,11 @@ import { CONTEXT_WINDOW, estimateTokens } from './tokens.js'
 import type { ContextCompression, Message, Session } from './types.js'
 
 /** 请求里除消息之外还有系统提示词、工具与快照，留一点余量再判断是否超窗 */
-export const REQUEST_OVERHEAD_TOKENS = 4096
+/**
+ * 请求里除消息之外还有系统提示词、工具与快照。原来按 4K 估，实测在长会话里会低估
+ * 到让估算 975K 的请求被服务端判超限（2026-12-11 真机 400），改成 32K。
+ */
+export const REQUEST_OVERHEAD_TOKENS = 32_768
 
 /** 试算用的临时状态：恢复/解压后还没写回会话时，先按这个算一遍 */
 export type ContextOverrides = {

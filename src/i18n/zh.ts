@@ -314,7 +314,9 @@ export const zh = {
   ttsFailed: "朗读失败，请稍后再试",
   // ===== 聊天操作提示 =====
   contextOverflowCompacted: "上下文已压缩，请重试",
+  contextOverflowCompressYourself: "上下文超出模型上限，这次请求被拒绝了。请到上下文管理里压缩一部分（或移出一些消息）再发。你的历史和原文都还在，不会被改动。",
   contextOverflowCompactFailed: "上下文已超限，压缩失败{detail}，请重试",
+  replyNoResponse: "等了 {seconds} 秒还没收到响应：上下文太大或网络卡住了。建议先在上下文管理里压缩一部分再发。",
   sessionHistoryTimelineLabelToday: "今天",
   sessionHistoryTimelineLabelYesterday: "昨天",
   sessionHistoryTimelineLabel7days: "7 天内",

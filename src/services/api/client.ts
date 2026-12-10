@@ -166,21 +166,38 @@ export async function* streamMessage(
   signal: AbortSignal
 ): AsyncGenerator<MessageStreamEvent> {
   void apiKey
-  const response = await request(`${ANTHROPIC_BASE_URL}/messages`, {
-    method: 'POST',
-    headers: {
-      ...authHeaders(hasFile(body)),
-      'Content-Type': 'application/json',
-      Accept: 'text/event-stream',
-    },
-    body: JSON.stringify({ ...body, stream: true }),
-    signal,
-  })
-  const contentType = response.headers.get('Content-Type') ?? ''
-  if (!response.body || !contentType.includes('text/event-stream')) {
-    throw await readErrorResponse(response, 'protocol', '')
-  }
-  for await (const { event: eventName, data } of readServerSentEvents(response.body, signal)) {
+  // 上下文很大时服务端要先把整段提示词过一遍才吐第一个字，可能几分钟都不回；
+  // 没有超时的话界面会一直停在「正在思考」，用户无法判断是卡死还是还在跑。
+  const FIRST_EVENT_TIMEOUT_MS = 180_000
+  const inner = new AbortController()
+  const forwardAbort = () => inner.abort()
+  signal.addEventListener('abort', forwardAbort, { once: true })
+  let timedOutFlag = false
+  let firstEventTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    firstEventTimer = undefined
+    timedOutFlag = true
+    inner.abort()
+  }, FIRST_EVENT_TIMEOUT_MS)
+  try {
+    const response = await request(`${ANTHROPIC_BASE_URL}/messages`, {
+      method: 'POST',
+      headers: {
+        ...authHeaders(hasFile(body)),
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify({ ...body, stream: true }),
+      signal: inner.signal,
+    })
+    const contentType = response.headers.get('Content-Type') ?? ''
+    if (!response.body || !contentType.includes('text/event-stream')) {
+      throw await readErrorResponse(response, 'protocol', '')
+    }
+    for await (const { event: eventName, data } of readServerSentEvents(response.body, inner.signal)) {
+      if (firstEventTimer !== undefined) {
+        clearTimeout(firstEventTimer)
+        firstEventTimer = undefined
+      }
     let payload: unknown
     try {
       payload = JSON.parse(data)
@@ -199,11 +216,25 @@ export async function* streamMessage(
     if (!event) {
       continue
     }
-    yield event
-    if (event.type === 'message_stop') {
-      return
+      yield event
+      if (event.type === 'message_stop') {
+        return
+      }
     }
+    // 服务端没有提供错误内容时保持为空，不推测断流原因。
+    throw new ApiError('interrupted', '')
+  } catch (error) {
+    if (timedOutFlag) {
+      throw new ApiError('network', {
+        key: 'replyNoResponse',
+        params: { seconds: Math.round(FIRST_EVENT_TIMEOUT_MS / 1000) },
+      })
+    }
+    throw error
+  } finally {
+    if (firstEventTimer !== undefined) {
+      clearTimeout(firstEventTimer)
+    }
+    signal.removeEventListener('abort', forwardAbort)
   }
-  // 服务端没有提供错误内容时保持为空，不推测断流原因。
-  throw new ApiError('interrupted', '')
 }
