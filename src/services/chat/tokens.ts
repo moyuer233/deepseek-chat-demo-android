@@ -1,3 +1,4 @@
+import { exactTextTokens } from './tokenizer.js'
 import type { AssistantMessage, Message } from './types.js'
 
 export const assistantText = (message: AssistantMessage): string =>
@@ -20,10 +21,10 @@ const estimateText = (message: Message): string => {
 }
 
 /**
- * 字符 → token 的粗略换算。
+ * 字符 → token 的粗略换算（tokenizer 词表还没加载完或文本过长时的兜底）。
  * 中文（含全角标点）约 1.7 字符/token，其余（英文、代码）约 3.6 字符/token。
- * 两者混算时按字符类别分别累加，避免整段按单一比例估导致英文被低估约 2 倍。
- * 这是估算，不是 tokenizer；宁可略高估（提前压缩）也不要低估（请求被拒）。
+ * 这两组常数按官方 tokenizer 实测校准过（官方词表见 tokenizer.ts）：
+ * 中文正文约 1.82 字符/token、英文约 4.65、代码约 2.95，估算口径宁可略高估。
  */
 const CJK = /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/
 const CJK_CHARS_PER_TOKEN = 1.7
@@ -31,7 +32,7 @@ const OTHER_CHARS_PER_TOKEN = 3.6
 /** 每条消息的角色/分隔开销（OpenAI 兼容协议的经验值） */
 const MESSAGE_OVERHEAD_TOKENS = 8
 
-export const estimateTextTokens = (text: string): number => {
+export const heuristicTextTokens = (text: string): number => {
   let cjk = 0
   for (const char of text) {
     if (CJK.test(char)) {
@@ -42,9 +43,36 @@ export const estimateTextTokens = (text: string): number => {
   return Math.ceil(cjk / CJK_CHARS_PER_TOKEN + other / OTHER_CHARS_PER_TOKEN)
 }
 
+/** 一段文本的 token 数：词表就绪后用官方 tokenizer 精确算，否则退回字符估算 */
+export const estimateTextTokens = (text: string): number => exactTextTokens(text) ?? heuristicTextTokens(text)
+
+/** 每条消息的 token 数缓存：内容长度没变就直接复用，避免每次渲染都重新分词 */
+const messageTokenCache = new WeakMap<Message, { length: number; tokens: number }>()
+
+const messageTextLength = (message: Message): number =>
+  message.role === 'user'
+    ? message.content.length
+    : message.blocks.reduce(
+        (sum, block) =>
+          sum + (block.type === 'text' ? block.text.length : block.type === 'thinking' ? block.thinking.length : 0),
+        0
+      )
+
+/** 单条消息的 token 数（含固定开销） */
+export const messageTokens = (message: Message): number => {
+  const length = messageTextLength(message)
+  const cached = messageTokenCache.get(message)
+  if (cached && cached.length === length) {
+    return cached.tokens
+  }
+  const tokens = estimateTextTokens(estimateText(message)) + MESSAGE_OVERHEAD_TOKENS
+  messageTokenCache.set(message, { length, tokens })
+  return tokens
+}
+
 /** 估算一批消息的 token 总数（含每条的固定开销） */
 export const estimateTokens = (messages: Message[]): number =>
-  messages.reduce((sum, message) => sum + estimateTextTokens(estimateText(message)) + MESSAGE_OVERHEAD_TOKENS, 0)
+  messages.reduce((sum, message) => sum + messageTokens(message), 0)
 
 /** 官方 /models 声明：deepseek-flash 与 deepseek-v4-pro 均为 1M 上下文 */
 export const CONTEXT_WINDOW = 1_048_576

@@ -95,7 +95,11 @@ export const createConfig = ({
     }),
     new rspack.DefinePlugin({ __API_ORIGIN__: JSON.stringify(apiOrigin), __APP_VERSION__: JSON.stringify(version) }),
     new rspack.CopyRspackPlugin({
-      patterns: [{ from: path.resolve(root, 'LICENSE'), to: 'LICENSE', toType: 'file' }],
+      patterns: [
+        { from: path.resolve(root, 'LICENSE'), to: 'LICENSE', toType: 'file' },
+        // 官方 tokenizer 词表（6.4MB）：与 index.html 同级，运行时按 document.baseURI 取
+        { from: path.resolve(root, 'src/assets/tokenizer.json'), to: 'tokenizer.json', toType: 'file' },
+      ],
     }),
   ],
   performance: { hints: false },

@@ -1,5 +1,5 @@
-import { estimateContextTokens } from './contextBudget.js'
-import { CONTEXT_WINDOW } from './tokens.js'
+import { REQUEST_OVERHEAD_TOKENS, estimateContextTokens } from './contextBudget.js'
+import { CONTEXT_WINDOW, estimateTokens } from './tokens.js'
 import { getVisibleMessages } from './branches.js'
 import type { AssistantMessage, Session } from './types.js'
 
@@ -74,12 +74,18 @@ export const sessionUsage = (session: Session): UsageStats => {
 }
 
 /**
- * 上下文占用：优先用最近一次请求由 API 报告的提示词规模（未缓存输入 + 缓存读取 + 缓存写入），
- * 与 DSH 的 token-meter 口径一致——它包含图片、工具与历史思考，比本地字符估算准确。
- * 还没有请求记录时退回本地估算（含压缩摘要），此时图片不计入。
+ * 上下文占用：取两个口径的较大值，保证「显示满了」和「发不出去」始终同时出现。
+ *
+ * - API 口径：最近一次请求的规模，按官方 token 用量口径＝提示词（未缓存输入 + 缓存读取 + 缓存写入）
+ *   ＋那次回复自己生成的 token（官方算法里输出也计入用量），再补上之后新增、还没进过请求的消息；
+ *   它包含图片、工具与历史思考；
+ * - 本地口径：和发送前的超限判断完全同一套（含压缩摘要、剔除移出上下文的消息 + 请求余量），
+ *   字符换算刻意偏高估，所以在接近上限时会略高于 API 实测。
+ *
+ * 只显示 API 口径的话，会出现「发送已被拦下、状态行却还写着 92%」（1.3.1 修复）。
  */
 export const contextPressure = (session: Session | null) => {
-  let tokens = 0
+  let apiTokens = 0
   const excluded = new Set(session?.excludedMessageIds ?? [])
   const visible = session
     ? getVisibleMessages(session).filter((message) => !excluded.has(message.id))
@@ -89,13 +95,21 @@ export const contextPressure = (session: Session | null) => {
     .find((message): message is AssistantMessage => message.role === 'assistant' && Boolean(message.usage))
   if (lastUsage?.usage) {
     const usage = lastUsage.usage
-    tokens =
-      usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
-  } else if (session) {
-    // 还没有请求记录：退回本地估算，与发送前的超限判断同一套口径
-    tokens = estimateContextTokens(session)
+    apiTokens =
+      usage.input_tokens +
+      usage.cache_read_input_tokens +
+      usage.cache_creation_input_tokens +
+      // 这一轮回答本身也会成为下一轮上下文的一部分（官方用量 = 缓存命中 + 未命中 + 输出）
+      usage.output_tokens
+    // 这条回答之后又新增、还没进过请求的消息
+    const usageIndex = visible.lastIndexOf(lastUsage)
+    if (usageIndex >= 0) {
+      apiTokens += estimateTokens(visible.slice(usageIndex + 1))
+    }
   }
-  return { tokens, window: CONTEXT_WINDOW, ratio: Math.min(1, tokens / CONTEXT_WINDOW) }
+  const localTokens = session ? estimateContextTokens(session) + REQUEST_OVERHEAD_TOKENS : 0
+  const tokens = Math.min(CONTEXT_WINDOW, Math.max(apiTokens, localTokens))
+  return { tokens, window: CONTEXT_WINDOW, ratio: tokens / CONTEXT_WINDOW }
 }
 
 export const formatTokens = (value: number): string => {

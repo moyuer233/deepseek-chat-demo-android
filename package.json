@@ -18,6 +18,7 @@
     "@capacitor/android": "8.6.2",
     "@capacitor/app": "8.0.0",
     "@capacitor/core": "8.6.2",
+    "@huggingface/tokenizers": "^0.2.0",
     "@types/katex": "^0.16.5",
     "@types/mdast": "~4.0.3",
     "@types/prismjs": "^1.26.1",

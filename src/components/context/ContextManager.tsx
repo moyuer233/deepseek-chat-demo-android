@@ -15,6 +15,7 @@ import {
 import { estimateTokens, plainText } from '../../services/chat/tokens.js'
 import { IconCheckOutline16, IconChevronLeftOutline20 } from '../base/icons.js'
 import { showToast } from '../base/toastState.js'
+import { useTokenizer } from '../../services/chat/tokenizer.js'
 import { closeContextManager, useContextManager } from './contextManagerState.js'
 import styles from './ContextManager.module.css'
 
@@ -33,6 +34,8 @@ export const ContextManager = () => {
   const [compressedFilter, setCompressedFilter] = useState<'all' | 'on' | 'off'>('all')
   const [excludedFilter, setExcludedFilter] = useState<'all' | 'on' | 'off'>('all')
 
+  // 词表加载完成后 token 数变精确，重算行数据（按条缓存在 tokens.ts 里）
+  const tokenizerReady = useTokenizer((state) => state.ready)
   const messages = useMemo(() => (session ? getVisibleMessages(session) : []), [session])
   const indexOf = useMemo(() => new Map(messages.map((message, index) => [message.id, index])), [messages])
   const excludedIds = useMemo(() => new Set(session?.excludedMessageIds ?? []), [session])
@@ -47,7 +50,7 @@ export const ContextManager = () => {
           preview: text ? text.slice(0, 140) : null,
         }
       }),
-    [messages]
+    [messages, tokenizerReady]
   )
   // 被摘要替换掉的消息：按 [fromId, throughId] 在可见分支里的区间算出来
   const compressedIds = useMemo(() => {
@@ -208,12 +211,7 @@ export const ContextManager = () => {
   }
 
   return (
-    <div
-      className={styles.overlay}
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('contextManager')}
-    >
+    <section className={styles.page} aria-label={t('contextManager')}>
       <div className={styles.header}>
         <button type="button" className={styles.back} aria-label={t('back')} onClick={closeContextManager}>
           <IconChevronLeftOutline20 />
@@ -365,6 +363,6 @@ export const ContextManager = () => {
           {busy ? t('contextCompressing') : t('contextCompress')}
         </button>
       </div>
-    </div>
+    </section>
   )
 }

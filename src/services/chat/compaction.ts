@@ -1,24 +1,49 @@
 import { useSettings } from '../settings.js'
 import { streamMessage } from '../api/client.js'
-import type { CreateMessageRequest } from '../api/types.js'
+import type { ChatModel, CreateMessageRequest } from '../api/types.js'
 import { getVisibleMessages } from './branches.js'
-import { CONTEXT_WINDOW, estimateTokens, plainText, resolveBudgets } from './tokens.js'
+import { CONTEXT_WINDOW, estimateTextTokens, estimateTokens, plainText, resolveBudgets } from './tokens.js'
 import type { ContextCompression, Message, Session } from './types.js'
 
 export { CONTEXT_WINDOW, DEFAULT_THRESHOLD_TOKENS, resolveBudgets } from './tokens.js'
 
 /**
- * 单次摘要请求最多送入字符数。1 个中文字约 0.6 token，32 万字符约 19 万 token，
- * 远低于 1M 窗口，也给「旧检查点 + 新摘要」留足余量。
+ * 单次摘要请求的输入上限（token）。服务端对 deepseek-flash 的这类请求实测上限是 32768，
+ * 超过会直接 400「user input too long」。这里按 24K 切段，给指令、系统提示词与工具定义留余量。
  */
-const MAX_TRANSCRIPT_CHARS = 320_000
+const SUMMARY_CHUNK_TOKENS = 24_000
+
+/** v4-pro 窗口更大，一次可以多送一些，避免长会话压成几十个串行请求 */
+const SUMMARY_CHUNK_TOKENS_LARGE = 96_000
+
+const chunkTokensFor = (model: ChatModel): number =>
+  model === 'deepseek-v4-pro' ? SUMMARY_CHUNK_TOKENS_LARGE : SUMMARY_CHUNK_TOKENS
+
+/** 服务端拒绝「输入太长」时，退到更小的分段再试一次 */
+const isInputTooLong = (error: unknown): boolean => {
+  const status = (error as { status?: number }).status
+  const message = error instanceof Error ? error.message : String(error)
+  return status === 400 && /too long|exceeds max/i.test(message)
+}
+
+/** 该会话实际用的模型：取最后一条带模型信息的回答，没有就用当前设置 */
+const modelFor = (session: Session): ChatModel => {
+  const messages = getVisibleMessages(session)
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message.role === 'assistant' && message.model) {
+      return message.model
+    }
+  }
+  return useSettings.getState().model
+}
 
 /** 摘要请求复用聊天用的服务端工具，保持与普通聊天请求同一种形状 */
 const COMPACTION_TOOLS: CreateMessageRequest['tools'] = [
   { type: 'deepseek_read_url', name: 'deepseek_read_url' },
 ]
 
-const renderTranscript = (messages: Message[], previousSummary?: string): string => {
+const renderTranscript = (messages: Message[], previousSummary: string | undefined, maxChars: number): string => {
   const rendered = messages.map((message) => {
     const who = message.role === 'user' ? '用户' : '助手'
     const files =
@@ -28,7 +53,7 @@ const renderTranscript = (messages: Message[], previousSummary?: string): string
     return `${who}：${plainText(message)}${files}`
   })
   // 旧检查点要原样带上，预算里先扣掉它的长度，剩下的才给原文
-  const budget = Math.max(0, MAX_TRANSCRIPT_CHARS - (previousSummary?.length ?? 0))
+  const budget = Math.max(0, maxChars - (previousSummary?.length ?? 0))
   const kept: string[] = []
   let size = 0
   // 从最新往旧累积，超预算时丢掉最旧的部分（最近的消息对续写最重要）
@@ -84,15 +109,16 @@ const COMPACTION_INSTRUCTION = [
   '如果输入里已经有一份「旧检查点」，不要逐字照抄：保留仍然成立的事实、丢掉过时的内容，把它和之后的新对话合并成一份检查点。',
 ].join('\n')
 
-const summarize = async (transcript: string): Promise<string> => {
+const summarizeText = async (transcript: string, model: ChatModel): Promise<string> => {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 180_000)
   try {
     const body: CreateMessageRequest = {
-      model: 'deepseek-flash',
+      // 跟着会话自己的模型走：写死 flash 时，超过 32K 输入会被服务端 400 驳回
+      model,
       system: '你是对话压缩引擎，只输出检查点文本。',
       // 单条 user 消息：摘要指令接在对话正文之后，与普通聊天请求的角色顺序一致
-      messages: [{ role: 'user', content: `${transcript}\n\n---\n\n${COMPACTION_INSTRUCTION}` }],
+      messages: [{ role: 'user', content: transcript + '\n\n---\n\n' + COMPACTION_INSTRUCTION }],
       thinking: { type: 'disabled' },
       safety_check: { level: 'high' },
       tools: COMPACTION_TOOLS,
@@ -106,6 +132,98 @@ const summarize = async (transcript: string): Promise<string> => {
     return summary.trim()
   } finally {
     clearTimeout(timer)
+  }
+}
+
+/** 按 token 把消息切成若干段，保证每段的原始内容不超单次请求上限 */
+const chunkMessages = (messages: Message[], chunkTokens: number): Message[][] => {
+  const chunks: Message[][] = []
+  let current: Message[] = []
+  let tokens = 0
+  for (const message of messages) {
+    const size = estimateTokens([message])
+    if (current.length > 0 && tokens + size > chunkTokens) {
+      chunks.push(current)
+      current = []
+      tokens = 0
+    }
+    current.push(message)
+    tokens += size
+  }
+  if (current.length > 0) {
+    chunks.push(current)
+  }
+  return chunks
+}
+
+/** 把多段摘要再合并成一份检查点；摘要之间放得下就一次合并，放不下就分层合并 */
+const mergeSummaries = async (parts: string[], model: ChatModel, chunkTokens: number): Promise<string> => {
+  let level = parts
+  while (level.length > 1) {
+    const next: string[] = []
+    let batch: string[] = []
+    let tokens = 0
+    const flush = async () => {
+      if (batch.length === 0) {
+        return
+      }
+      const text = batch.map((part, index) => '【第 ' + (index + 1) + ' 段】\n' + part).join('\n\n')
+      next.push(await summarizeText(text, model))
+      batch = []
+      tokens = 0
+    }
+    for (const part of level) {
+      const size = estimateTextTokens(part)
+      if (batch.length > 0 && tokens + size > chunkTokens) {
+        await flush()
+      }
+      batch.push(part)
+      tokens += size
+    }
+    await flush()
+    if (next.length >= level.length && next.length > 1) {
+      // 没有收敛（单段摘要本身就超过上限）：取最后一段收尾，避免无限循环
+      return next[next.length - 1]
+    }
+    level = next
+  }
+  return level[0] ?? ''
+}
+
+/**
+ * 摘要一段对话：内容不超过单次请求上限时一次搞定；超了就分段摘要再合并。
+ * 这样超长会话（几十万 token）不会因为「一个请求塞太多」被服务端拒绝。
+ */
+const summarizeConversation = async (
+  messages: Message[],
+  model: ChatModel,
+  previousSummary?: string
+): Promise<string> => {
+  const attempt = async (chunkTokens: number): Promise<string> => {
+    // 中文实测约 1.8 字符/token，按 2.0 折算，避免把整段最旧的一条消息挤掉
+    const maxChars = Math.max(4_000, Math.floor(chunkTokens * 2))
+    const chunks = chunkMessages(messages, chunkTokens)
+    if (chunks.length === 1) {
+      return summarizeText(renderTranscript(messages, previousSummary, maxChars), model)
+    }
+    const parts: string[] = []
+    for (let index = 0; index < chunks.length; index += 1) {
+      const summary = await summarizeText(
+        renderTranscript(chunks[index], index === 0 ? previousSummary : undefined, maxChars),
+        model
+      )
+      parts.push(summary)
+    }
+    return mergeSummaries(parts, model, chunkTokens)
+  }
+  try {
+    return await attempt(chunkTokensFor(model))
+  } catch (error) {
+    // 服务端单次输入上限比预想更小时，换小段再试一次
+    if (!isInputTooLong(error)) {
+      throw error
+    }
+    return attempt(SUMMARY_CHUNK_TOKENS)
   }
 }
 
@@ -190,8 +308,9 @@ export const compactSession = async (
   const previousSummary =
     session.compaction && session.compaction.throughId !== cutoff.id ? session.compaction.summary : undefined
   const older = messages.slice(0, cutoffIndex + 1)
+  const model = modelFor(session)
   try {
-    const summary = await summarize(renderTranscript(older, previousSummary))
+    const summary = await summarizeConversation(older, model, previousSummary)
     if (!summary) {
       return { ok: false, reason: '模型没有返回摘要内容' }
     }
@@ -252,8 +371,9 @@ export const compressMessages = async (
   if (block.length === 0) {
     return { ok: false, reason: '没有选中可以压缩的消息' }
   }
+  const model = modelFor(session)
   try {
-    const summary = await summarize(renderTranscript(block))
+    const summary = await summarizeConversation(block, model)
     if (!summary) {
       return { ok: false, reason: '模型没有返回摘要内容' }
     }

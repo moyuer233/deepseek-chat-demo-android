@@ -13,6 +13,7 @@ import {
   useChatStore,
 } from '../services/chat/store.js'
 import { loadAccountToken } from '../services/deepseek/auth.js'
+import { loadTokenizer } from '../services/chat/tokenizer.js'
 import { runBackHandler } from '../services/backHandlers.js'
 import { nativeShell } from '../services/deepseek/shell.js'
 import { SearchPanel } from '../components/search/SearchPanel.js'
@@ -27,6 +28,7 @@ import {
 } from '../components/settings/settingsDialogState.js'
 import { SettingsDialog } from '../components/settings/SettingsDialog.js'
 import { ContextManager } from '../components/context/ContextManager.js'
+import { closeContextManager, useContextManager } from '../components/context/contextManagerState.js'
 import { Toast } from '../components/base/Toast.js'
 import { ImportIsland } from '../components/base/ImportIsland.js'
 import { showToast } from '../components/base/toastState.js'
@@ -66,6 +68,8 @@ export const App = () => {
     state.activeId === null ? false : Object.hasOwn(state.streaming, state.activeId)
   )
   const activeId = useChatStore((state) => state.activeId)
+  // 上下文管理是独立页面：打开时整块内容区换成它，会话视图不再挂在底下
+  const contextManagerOpen = useContextManager((state) => state.sessionId !== null)
   usePreventPageScroll(isMobile)
 
   useEffect(() => {
@@ -95,6 +99,10 @@ export const App = () => {
     void NativeApp.addListener('backButton', () => {
       if (useSettingsDialog.getState().open) {
         closeSettings()
+        return
+      }
+      if (useContextManager.getState().sessionId !== null) {
+        closeContextManager()
         return
       }
       if (useMobileSider.getState().open) {
@@ -138,6 +146,10 @@ export const App = () => {
         closeSettings()
         return true
       }
+      if (useContextManager.getState().sessionId !== null) {
+        closeContextManager()
+        return true
+      }
       if (useMobileSider.getState().open) {
         closeMobileSider()
         return true
@@ -156,6 +168,11 @@ export const App = () => {
     return () => {
       delete (window as unknown as { __onBack?: () => boolean }).__onBack
     }
+  }, [])
+
+  // 官方 tokenizer 词表随包发布：启动后就加载，之后所有 token 数按精确分词算
+  useEffect(() => {
+    void loadTokenizer()
   }, [])
 
   useEffect(() => {
@@ -197,7 +214,9 @@ export const App = () => {
           ) : null}
           <div className={styles.content}>
             {siderCollapsed ? <CollapsedSider /> : null}
-            {!ready || (activeId !== null && !session) ? (
+            {contextManagerOpen ? (
+              <ContextManager />
+            ) : !ready || (activeId !== null && !session) ? (
               <div className={styles.loadingView}>
                 {isMobile ? <MobileHeader /> : null}
                 <div className={styles.loadingState} role="status" aria-live="polite">
@@ -237,7 +256,6 @@ export const App = () => {
         <SearchPanel />
       </div>
       <SettingsDialog />
-      <ContextManager />
       <Toast />
       <ImportIsland />
     </>

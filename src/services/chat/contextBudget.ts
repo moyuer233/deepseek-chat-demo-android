@@ -4,7 +4,7 @@ import { CONTEXT_WINDOW, estimateTokens } from './tokens.js'
 import type { ContextCompression, Message, Session } from './types.js'
 
 /** 请求里除消息之外还有系统提示词、工具与快照，留一点余量再判断是否超窗 */
-const REQUEST_OVERHEAD_TOKENS = 4096
+export const REQUEST_OVERHEAD_TOKENS = 4096
 
 /** 试算用的临时状态：恢复/解压后还没写回会话时，先按这个算一遍 */
 export type ContextOverrides = {
