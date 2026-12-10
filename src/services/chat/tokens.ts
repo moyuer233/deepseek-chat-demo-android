@@ -12,15 +12,46 @@ export const assistantText = (message: AssistantMessage): string =>
 export const plainText = (message: Message): string =>
   message.role === 'user' ? message.content : assistantText(message)
 
-/** 估算上下文时把思考块也算进去（思考会随请求回传给模型） */
+/**
+ * 单个附件按多少 token 估（图片/文档走 Files API，服务端按图计价，这里取一个偏高的常数）。
+ * 用等长占位符折算字符，这样它和正文走同一条估算路径、长度口径也一致。
+ */
+const FILE_TOKENS = 1500
+/** heuristicTextTokens 里非中文字符约 3.6 字符/token */
+const PLACEHOLDER_CHARS_PER_TOKEN = 3.6
+
+/**
+ * 估算的必须是「请求里实际会发出去的东西」，否则会出现「显示 93% 却被服务端判超限」。
+ * 逐个字段对齐 reply.ts 的 toUserParam / toAssistantParam：
+ * - 用户消息：正文 + 附件（图片/文档会真的随请求发出去）
+ * - 回答：正文 + read_link 的调用参数 + 抓回来的网页正文；
+ *   历史思考不回传（只有续写那条 prefix 带思考），所以不计。
+ */
 const estimateText = (message: Message): string => {
   if (message.role === 'user') {
-    return message.content
+    const placeholders =
+      message.files.length > 0
+        ? 'x'.repeat(Math.ceil(message.files.length * FILE_TOKENS * PLACEHOLDER_CHARS_PER_TOKEN))
+        : ''
+    return message.content + placeholders
   }
-  // 只算真正会发出去的内容：历史轮次的思考块在 reply.ts 的 toAssistantParam 里被省略
-  // （只有正在续写的那条 prefix 才带思考），所以要是不扣掉它，深度思考会话的占比会虚高一大截。
   return message.blocks
-    .map((block) => (block.type === 'text' ? block.text : ''))
+    .map((block) => {
+      if (block.type === 'text') {
+        return block.text
+      }
+      if (block.type === 'server_tool_use') {
+        return JSON.stringify(block.input ?? {})
+      }
+      if (block.type === 'web_fetch_tool_result') {
+        // 只有带签名的 read_link 结果会原样回传，服务端拿它把整页正文拼回上下文
+        if (block.kind === 'read_link' && block.content && 'content' in block.content) {
+          return JSON.stringify(block.content)
+        }
+        return ''
+      }
+      return ''
+    })
     .join('\n')
 }
 
