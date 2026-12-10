@@ -123,12 +123,17 @@ export const contextPressure = (session: Session | null) => {
 }
 
 export const formatTokens = (value: number): string => {
-  const trim = (scaled: number) => scaled.toFixed(1).replace(/\.0$/, '')
+  // 别把 1.01M 和 1.05M 都写成「1M」——分母是 1.05M 时，两位小数才不会出现「1M / 1M (96%)」
+  // 这种自相矛盾的显示。
+  const trim = (scaled: number, digits: number) => {
+    const text = scaled.toFixed(digits)
+    return text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text
+  }
   if (value >= 1_000_000) {
-    return trim(value / 1_000_000) + 'M'
+    return trim(value / 1_000_000, 2) + 'M'
   }
   if (value >= 1_000) {
-    return trim(value / 1_000) + 'K'
+    return trim(value / 1_000, 1) + 'K'
   }
   return String(value)
 }
