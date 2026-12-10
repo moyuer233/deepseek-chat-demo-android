@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { loadTokenCounts, saveTokenCounts } from './db.js'
-import { exactTextTokens, isTokenizerReady } from './tokenizer.js'
+import { exactTextTokens, isTokenizerReady, loadTokenizer } from './tokenizer.js'
 import type { AssistantMessage, Message } from './types.js'
 
 export const assistantText = (message: AssistantMessage): string =>
@@ -202,6 +202,30 @@ const scheduleExact = (message: Message) => {
   }
   flushing = true
   setTimeout(flushExact, 0)
+}
+
+/**
+ * 手动重算（设置 → 对话 → 重新计算上下文占比）：
+ * 按官方分词把当前会话的消息重新算一遍并写回本地计数；每算 12ms 让出一次主线程，
+ * 免得长会话点一下卡住界面。
+ */
+export const recalculateTokens = async (messages: Message[]): Promise<number> => {
+  await loadTokenizer()
+  const start = performance.now()
+  let counted = 0
+  for (const message of messages) {
+    const length = messageTextLength(message)
+    const exact = exactTextTokens(estimateText(message))
+    if (exact !== null) {
+      remember(message, length, exact + MESSAGE_OVERHEAD_TOKENS)
+      counted += 1
+    }
+    if (performance.now() - start > 12) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+  }
+  notify(true)
+  return counted
 }
 
 /** 单条消息的 token 数（含固定开销）：库里有且正文没变就直接用，否则先估算再后台补算 */

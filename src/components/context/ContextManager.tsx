@@ -27,6 +27,8 @@ export const ContextManager = () => {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [anchorId, setAnchorId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // 多段压缩时的进度：按钮上显示「压缩中 2/5…」，避免看起来像卡死
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   // 筛选项：时间 / 单条 token 量 / 是否已压缩 / 是否已删除
   const [timeFilter, setTimeFilter] = useState<'all' | 'day' | 'week' | 'month'>('all')
   const [sizeFilter, setSizeFilter] = useState<'all' | 'small' | 'medium' | 'large'>('all')
@@ -191,11 +193,13 @@ export const ContextManager = () => {
       return
     }
     setBusy(true)
+    setProgress(null)
     try {
       const result = await compressMessages(
         { getSession, updateCompaction, updateContextCompressions },
         session.id,
-        [...selected]
+        [...selected],
+        (done, total) => setProgress({ done, total })
       )
       if (!result.ok) {
         showToast({ type: 'error', key: 'contextCompressFailed', params: { detail: result.reason ?? '' } })
@@ -208,6 +212,7 @@ export const ContextManager = () => {
       showToast(t('contextCompressDone'))
     } finally {
       setBusy(false)
+      setProgress(null)
     }
   }
 
@@ -361,7 +366,11 @@ export const ContextManager = () => {
           {t('contextDelete')}
         </button>
         <button type="button" className={styles.primary} onClick={applyCompress} disabled={selected.size === 0 || busy}>
-          {busy ? t('contextCompressing') : t('contextCompress')}
+          {busy
+            ? progress && progress.total > 1
+              ? t('contextCompressingProgress', { done: progress.done, total: progress.total })
+              : t('contextCompressing')
+            : t('contextCompress')}
         </button>
       </div>
     </section>

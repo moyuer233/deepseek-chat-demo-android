@@ -105,11 +105,43 @@ const COMPACTION_INSTRUCTION = [
   '## 关键上下文',
   '- [决定与理由、约束、用户偏好、未决问题、继续所需数据]',
   '',
+  '长度：每个小节最多 3 条要点，整份检查点不超过 1200 字。',
+  '',
   '规则：保留精确文件路径、命令、错误字符串、标识符、数值、函数签名与语法片段；忠实记录用户反馈与明确指令，尤其是纠正；不要提及本次摘要请求或上下文已被压缩；只输出检查点文本；不要调用任何工具。',
   '如果输入里已经有一份「旧检查点」，不要逐字照抄：保留仍然成立的事实、丢掉过时的内容，把它和之后的新对话合并成一份检查点。',
 ].join('\n')
 
-const summarizeText = async (transcript: string, model: ChatModel): Promise<string> => {
+/**
+ * 分段摘要只要精简要点：多段压缩时每段还要再合并，逐段生成完整检查点纯属浪费。
+ * 让每段输出短清单，合并阶段再按完整结构收敛。
+ */
+const BRIEF_INSTRUCTION = [
+  '把上面的对话压成一份精简要点清单，供之后合并成完整检查点。',
+  '每行一条，最多 12 条；每条不超过 40 个字。',
+  '只保留：用户的要求与纠正（原话措辞）、关键结论、文件路径、命令、错误原文、未完成事项。',
+  '不要分节标题、不要客套、不要提到这次摘要请求。只输出清单。',
+].join('\n')
+
+/** 并发跑一批异步任务（最多 limit 路），结果按原顺序返回 */
+const mapLimit = async <T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T, index: number) => Promise<R>
+): Promise<R[]> => {
+  const results = new Array<R>(items.length)
+  let cursor = 0
+  const worker = async () => {
+    while (cursor < items.length) {
+      const index = cursor
+      cursor += 1
+      results[index] = await run(items[index], index)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker))
+  return results
+}
+
+const summarizeText = async (transcript: string, model: ChatModel, brief = false): Promise<string> => {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 180_000)
   try {
@@ -118,7 +150,12 @@ const summarizeText = async (transcript: string, model: ChatModel): Promise<stri
       model,
       system: '你是对话压缩引擎，只输出检查点文本。',
       // 单条 user 消息：摘要指令接在对话正文之后，与普通聊天请求的角色顺序一致
-      messages: [{ role: 'user', content: transcript + '\n\n---\n\n' + COMPACTION_INSTRUCTION }],
+      messages: [
+        {
+          role: 'user',
+          content: transcript + '\n\n---\n\n' + (brief ? BRIEF_INSTRUCTION : COMPACTION_INSTRUCTION),
+        },
+      ],
       thinking: { type: 'disabled' },
       safety_check: { level: 'high' },
       tools: COMPACTION_TOOLS,
@@ -197,23 +234,29 @@ const mergeSummaries = async (parts: string[], model: ChatModel, chunkTokens: nu
 const summarizeConversation = async (
   messages: Message[],
   model: ChatModel,
-  previousSummary?: string
+  previousSummary?: string,
+  onProgress?: (done: number, total: number) => void
 ): Promise<string> => {
   const attempt = async (chunkTokens: number): Promise<string> => {
     // 中文实测约 1.8 字符/token，按 2.0 折算，避免把整段最旧的一条消息挤掉
     const maxChars = Math.max(4_000, Math.floor(chunkTokens * 2))
     const chunks = chunkMessages(messages, chunkTokens)
     if (chunks.length === 1) {
+      onProgress?.(1, 1)
       return summarizeText(renderTranscript(messages, previousSummary, maxChars), model)
     }
-    const parts: string[] = []
-    for (let index = 0; index < chunks.length; index += 1) {
+    // 分段摘要并发跑（最多两路）：每段只要精简要点，串行跑完再合并会慢好几倍
+    let finished = 0
+    const parts = await mapLimit(chunks, 2, async (chunk, index) => {
       const summary = await summarizeText(
-        renderTranscript(chunks[index], index === 0 ? previousSummary : undefined, maxChars),
-        model
+        renderTranscript(chunk, index === 0 ? previousSummary : undefined, maxChars),
+        model,
+        true
       )
-      parts.push(summary)
-    }
+      finished += 1
+      onProgress?.(finished, chunks.length)
+      return summary
+    })
     return mergeSummaries(parts, model, chunkTokens)
   }
   try {
@@ -335,7 +378,8 @@ export const compactSession = async (
 export const compressMessages = async (
   store: CompactionStore,
   sessionId: string,
-  messageIds: readonly string[]
+  messageIds: readonly string[],
+  onProgress?: (done: number, total: number) => void
 ): Promise<CompactionResult> => {
   const session = store.getSession(sessionId)
   if (!session) {
@@ -373,7 +417,7 @@ export const compressMessages = async (
   }
   const model = modelFor(session)
   try {
-    const summary = await summarizeConversation(block, model)
+    const summary = await summarizeConversation(block, model, undefined, onProgress)
     if (!summary) {
       return { ok: false, reason: '模型没有返回摘要内容' }
     }

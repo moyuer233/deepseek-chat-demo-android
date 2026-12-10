@@ -21,6 +21,8 @@ import {
 } from '../base/importIslandState.js'
 import { applyImport, BackupError, clearHistory, discardImport, exportHistory, exportHistoryToFile, prepareImport, type ImportMode, type ImportPreflight } from '../../services/chat/backup.js'
 import { getSession, useChatStore } from '../../services/chat/store.js'
+import { getVisibleMessages } from '../../services/chat/branches.js'
+import { recalculateTokens, useExactProgress } from '../../services/chat/tokens.js'
 import { DshIcon } from '../chatInput/StatusIcons.js'
 import { contextPressure, formatTokens, sessionUsage } from '../../services/chat/usage.js'
 import { shareBlob } from '../../services/deepseek/share.js'
@@ -81,6 +83,8 @@ export const NativeSettings = ({
   const autoCompact = useSettings((s) => s.autoCompact)
   const compactThresholdTokens = useSettings((s) => s.compactThresholdTokens)
   const autoCollapseThinking = useSettings((s) => s.autoCollapseThinking)
+  // 重算完成后刷新这里显示的上下文占比
+  useExactProgress((state) => state.version)
   const virtualScroll = useSettings((s) => s.virtualScroll)
   const model = useSettings((s) => s.model)
   const activeId = useChatStore((state) => state.activeId)
@@ -150,6 +154,7 @@ export const NativeSettings = ({
   }
 
   const [exporting, setExporting] = useState(false)
+  const [recalcBusy, setRecalcBusy] = useState(false)
 
   const onExport = async () => {
     if (exporting) {
@@ -347,6 +352,25 @@ export const NativeSettings = ({
                 Math.round(pressure.ratio * 100) +
                 '%)'
             )}
+            <div className={styles.recalcRow}>
+              <Button
+                variant="outlined"
+                size="m"
+                block
+                disabled={!session || recalcBusy}
+                onClick={() => {
+                  if (!session || recalcBusy) {
+                    return
+                  }
+                  setRecalcBusy(true)
+                  void recalculateTokens(getVisibleMessages(session))
+                    .then((count) => showToast(t('recalculateContextDone', { count })))
+                    .finally(() => setRecalcBusy(false))
+                }}
+              >
+                {recalcBusy ? t('recalculating') : t('recalculateContext')}
+              </Button>
+            </div>
           </div>
         </div>
       </Shell>

@@ -83,6 +83,8 @@ export const sessionUsage = (session: Session): UsageStats => {
  *   字符换算刻意偏高估，所以在接近上限时会略高于 API 实测。
  *
  * 只显示 API 口径的话，会出现「发送已被拦下、状态行却还写着 92%」（1.3.1 修复）。
+ * 但压缩或删除发生在上一次请求之后时，API 口径还停在旧规模，压完数字不降会让人以为没生效；
+ * 所以只要存在压缩块或被移出上下文的消息，就按本地口径显示（用户 2026-12-11 选定）。
  */
 export const contextPressure = (session: Session | null) => {
   let apiTokens = 0
@@ -108,7 +110,16 @@ export const contextPressure = (session: Session | null) => {
     }
   }
   const localTokens = session ? estimateContextTokens(session) + REQUEST_OVERHEAD_TOKENS : 0
-  const tokens = Math.min(CONTEXT_WINDOW, Math.max(apiTokens, localTokens))
+  const structureChanged = Boolean(
+    session &&
+      (session.compaction ||
+        (session.contextCompressions?.length ?? 0) > 0 ||
+        (session.excludedMessageIds?.length ?? 0) > 0)
+  )
+  const tokens = Math.min(
+    CONTEXT_WINDOW,
+    structureChanged ? localTokens : Math.max(apiTokens, localTokens)
+  )
   return { tokens, window: CONTEXT_WINDOW, ratio: tokens / CONTEXT_WINDOW }
 }
 
