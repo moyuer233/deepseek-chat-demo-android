@@ -104,6 +104,8 @@ export const zh = {
   sessionDeleteFailed: "删除对话失败，请重试",
   deleteSessionModalContentTitle: "永久删除对话",
   deleteSessionWithFilesDescription: "删除后，该对话及其中上传的文件将不可恢复。确认删除吗？",
+  sessionDuplicate: "复制会话",
+  sessionCopySuffix: "（副本）",
   sessionItemMenuRenameOption: "重命名",
   more: "更多",
   // ===== 搜索面板 =====

@@ -104,6 +104,8 @@ export const en = {
   sessionDeleteFailed: "Unable to delete this chat. Please try again.",
   deleteSessionModalContentTitle: "Delete chat?",
   deleteSessionWithFilesDescription: "This chat and its uploaded files will be permanently deleted and cannot be recovered. Delete this chat?",
+  sessionDuplicate: "Duplicate chat",
+  sessionCopySuffix: "(copy)",
   sessionItemMenuRenameOption: "Rename",
   more: "More",
   // ===== 搜索面板 =====

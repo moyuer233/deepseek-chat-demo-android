@@ -487,6 +487,53 @@ export const renameSession = (id: string, title: string) => {
 }
 
 /**
+ * 复制会话：消息与分支关系整体重编 id，附件共用同一份本地原件（不复制 blob）。
+ * 未加载的会话先从库里读出来，避免复制出空壳。
+ */
+export const duplicateSession = async (id: string, title: string): Promise<string | null> => {
+  if (get().importingHistory || deletingSessions.has(id)) {
+    return null
+  }
+  const source = getSession(id) ?? (await db.loadSession(id))
+  if (!source || get().importingHistory) {
+    return null
+  }
+  const now = Date.now()
+  const idMap = new Map<string, string>()
+  for (const message of source.messages) {
+    idMap.set(message.id, createId())
+  }
+  const remap = (value: string | null | undefined) =>
+    value === undefined ? undefined : value === null ? null : (idMap.get(value) ?? null)
+  const session: Session = {
+    ...source,
+    id: createId(),
+    title: title || source.title,
+    createdAt: now,
+    updatedAt: now,
+    messages: source.messages.map((message) => ({
+      ...message,
+      id: idMap.get(message.id) as string,
+      parentId: remap(message.parentId),
+      selectedChildId: remap(message.selectedChildId) ?? undefined,
+    })),
+    rootMessageId: remap(source.rootMessageId),
+    compaction: source.compaction
+      ? { ...source.compaction, throughId: idMap.get(source.compaction.throughId) ?? source.compaction.throughId }
+      : undefined,
+  }
+  touchSession(session.id)
+  set((state) => ({
+    sessions: sortSessions([toSessionSummary(session), ...state.sessions]),
+    sessionCache: { ...state.sessionCache, [session.id]: session },
+    activeId: session.id,
+  }))
+  persist(session.id)
+  trimSessionCache()
+  return session.id
+}
+
+/**
  * 删除会话；本地原件仅在没有其他会话引用时清理。远端文件不删：导入、编辑、重新生成都会复用同一个附件，
  * 同一服务端文件可能被多个会话引用，不维护引用计数。
  */
